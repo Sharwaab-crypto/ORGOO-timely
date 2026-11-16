@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.11.16-wh-daily2";
+const BUILD_VERSION = "v2026.11.16-wh-daily3";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -6025,7 +6025,8 @@ function WarehouseDailyReportView({ profile }) {
   const ORDER = { none: 0, surplus: 1, done: 2 };
   const counts = { all: rows.length, done: rows.filter((r) => r.kind === "done").length, surplus: rows.filter((r) => r.kind === "surplus").length, none: rows.filter((r) => r.kind === "none").length };
   const rowsX = rows.map((r) => { const { left, req } = leftOf(r); return { ...r, left, req, leftTypes: left.length, leftQty: left.reduce((s, x) => s + x.qty, 0) }; });
-  const list = rowsX.filter((r) => filter === "all" || r.kind === filter).sort((a, b) => (ORDER[a.kind] - ORDER[b.kind]) || (b.leftQty - a.leftQty));
+  // Эрэмбэ: төлөв → нэр (үлдэгдлээр биш — хүсэлт сонгоход карт хөдөлдөггүй байхын тулд)
+  const list = rowsX.filter((r) => filter === "all" || r.kind === filter).sort((a, b) => (ORDER[a.kind] - ORDER[b.kind]) || String(a.d.name || "").localeCompare(String(b.d.name || "")));
   const fmtTime = (t) => t ? new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "";
   const shift = (n) => { const d = new Date(`${date}T00:00:00`); d.setDate(d.getDate() + n); setDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`); };
   const leftAmtOf = (r) => r.left.reduce((s, x) => s + x.qty * Number(prodMap[x.product_id]?.sale_price || 0), 0);
