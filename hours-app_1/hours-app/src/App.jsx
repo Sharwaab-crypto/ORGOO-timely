@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.11.16-kpi-salary";
+const BUILD_VERSION = "v2026.11.16-kpi-salary2";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -21120,14 +21120,17 @@ function OperatorKPIReportView({ profile }) {
       const avgPct = e && e.allot > 0 ? (e.orders / e.allot) * 100 : null;
       const avgRate = rateOf(avgPct);
       const days = delByDay[id] || {};
-      let dailyPay = 0, dailyKnown = 0, dailyUnknown = 0;
+      let dailyPay = 0, dailyKnown = 0, dailyUnknown = 0; const byRate = {}; // ханш → захиалгын тоо
       Object.entries(days).forEach(([date, n]) => {
         const dd = e && e.days[date];
         const pct = dd && dd.allot > 0 ? (dd.orders / dd.allot) * 100 : null;
         const rt = rateOf(pct);
-        if (rt === null) { dailyUnknown += n; dailyPay += n * (avgRate ?? 0); } else { dailyKnown += n; dailyPay += n * rt; }
+        const useRt = rt === null ? (avgRate ?? 0) : rt;
+        if (rt === null) dailyUnknown += n; else dailyKnown += n;
+        dailyPay += n * useRt; byRate[useRt] = (byRate[useRt] || 0) + n;
       });
-      out[id] = { avgPct, avgRate, dailyPay, dailyKnown, dailyUnknown, shiftDays: e ? Object.keys(e.days).length : 0 };
+      const dailyFormula = Object.entries(byRate).sort((x, y) => Number(y[0]) - Number(x[0])).map(([rt, n]) => `${n}×${rt}`).join(" + ");
+      out[id] = { avgPct, avgRate, dailyPay, dailyKnown, dailyUnknown, dailyFormula, shiftDays: e ? Object.keys(e.days).length : 0 };
     });
     return out;
   }, [shiftSel, filteredOrders]);
@@ -21391,11 +21394,11 @@ function OperatorKPIReportView({ profile }) {
                         {r === null || r === undefined ? "—" : `${(op.delivered * r).toLocaleString()}₮`}
                       </div>
                       <div style={{ color: T.muted, fontFamily: FM }} className="text-[9px]">
-                        {r === null || r === undefined ? "ээлжийн тайлан алга" : <>Цалин ({op.delivered}×{r}) · дундаж <b style={{ color: T.ink }}>{sd.avgPct.toFixed(1)}%</b></>}
+                        {r === null || r === undefined ? "ээлжийн тайлан алга" : <>Цалин ({op.delivered}×{r} = {(op.delivered * r).toLocaleString()}₮) · дундаж <b style={{ color: T.ink }}>{sd.avgPct.toFixed(1)}%</b></>}
                       </div>
                       {sd.dailyKnown > 0 && (
                         <div style={{ color: "#1D4ED8", fontFamily: FM, fontWeight: 700 }} className="text-[10px] tabular-nums" title="Өдөр бүрийн ээлжийн хувиар тооцсон">
-                          Өдрөөр: {Math.round(sd.dailyPay).toLocaleString()}₮{sd.dailyUnknown > 0 ? <span style={{ color: T.muted, fontWeight: 500 }}> ({sd.dailyUnknown} зах. дундажаар)</span> : null}
+                          Өдрөөр: ({sd.dailyFormula} = {Math.round(sd.dailyPay).toLocaleString()}₮)
                         </div>
                       )}
                     </div>
