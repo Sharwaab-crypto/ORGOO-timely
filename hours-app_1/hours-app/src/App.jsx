@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.11.13-shift-avg";
+const BUILD_VERSION = "v2026.11.16-wh-daily";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -2880,6 +2880,7 @@ function AdminDashboard({ profile }) {
               {profile.role === "admin" && <SidebarTab active={view === "mgr-tasks"} onClick={() => { setView("mgr-tasks"); setSidebarOpen(false); }} icon={Send}>📌 Даалгавар өгөх</SidebarTab>}
               {profile.role === "manager" && <SidebarTab active={view === "mgr-tasks"} onClick={() => { setView("mgr-tasks"); setSidebarOpen(false); }} icon={ClipboardCheck} badge={mgrTaskBadge} badgeColor="#d9423a">📌 Даалгавар</SidebarTab>}
               {profile.role === "admin" && <SidebarTab active={view === "worklog"} onClick={() => { setView("worklog"); setSidebarOpen(false); }} icon={ClipboardCheck}>🛠 Хийгдсэн ажил</SidebarTab>}
+              <SidebarTab active={view === "wh-daily"} onClick={() => { setView("wh-daily"); setSidebarOpen(false); }} icon={Package}>📦 Агуулахын тайлан</SidebarTab>
             </SidebarSection>
             )}
 
@@ -3043,6 +3044,7 @@ function AdminDashboard({ profile }) {
                 {view === "op-cancelled" && "Цуцалсан дугаарууд"}
                 {view === "saved-phones" && "Хадгалсан дугаарууд"}
                 {view === "worklog" && "Хийгдсэн ажил"}
+                {view === "wh-daily" && "Агуулахын тайлан"}
                 {view === "mgr-tasks" && (profile.role === "admin" ? "Даалгавар өгөх" : "Даалгавар")}
                 {view === "suggestions" && "Санал асуулга"}
                 {view === "marketing" && "Маркетинг"}
@@ -3365,6 +3367,7 @@ function AdminDashboard({ profile }) {
         )}
 
         {view === "worklog" && profile.role === "admin" && <DevWorklogView profile={profile} />}
+        {view === "wh-daily" && <WarehouseDailyReportView profile={profile} />}
         {view === "mgr-tasks" && (profile.role === "admin" || profile.role === "manager") && <MgrTasksView profile={profile} managers={managers} />}
         {view === "suggestions" && (
           <SuggestionsAdminView profile={profile} />
@@ -5910,6 +5913,172 @@ function AddressPick({ value, onChange, compact = false }) {
           className={`press-btn rounded-xl ${compact ? "py-2 text-xs" : "py-2.5 text-sm"} font-semibold`}
           style={{ background: on ? c : soft, color: on ? "#fff" : c, border: `1px solid ${on ? c : "transparent"}`, fontFamily: FS }}>{lbl}</button>
       ); })}
+    </div>
+  );
+}
+
+// 📦 АГУУЛАХЫН ТАЙЛАН — өдөр сонгоход жолооч бүрийн буцаалт (гараар / зөвхөн илүү бараа / хийгээгүй) + буцаалтын дараах үлдэгдэл
+function WarehouseDailyReportView({ profile }) {
+  const [date, setDate] = useState(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; });
+  const [loading, setLoading] = useState(true);
+  const [rows, setRows] = useState([]);
+  const [popup, setPopup] = useState(null); // { r }
+  const [prodMap, setProdMap] = useState({});
+  const [filter, setFilter] = useState("all"); // all | done | surplus | none
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const dayStart = new Date(`${date}T00:00:00`); const dayEnd = new Date(dayStart); dayEnd.setDate(dayEnd.getDate() + 1);
+      const sIso = dayStart.toISOString(), eIso = dayEnd.toISOString();
+      const isToday = dayEnd.getTime() > Date.now();
+      const [{ data: drivers }, { data: whs }, { data: reqs }, { data: prods }] = await Promise.all([
+        supabase.from("profiles").select("id, name, is_active").eq("role", "driver").order("name"),
+        supabase.from("inv_warehouses").select("id, name, driver_id, type").not("driver_id", "is", null),
+        supabase.from("inv_transfer_requests").select("id, requester_id, status, is_return, is_surplus, created_at, approved_at, notes").eq("is_return", true).gte("created_at", sIso).lt("created_at", eIso),
+        supabase.from("inv_products").select("id, name, sku, sale_price"),
+      ]);
+      const pm = {}; (prods || []).forEach((p) => { pm[p.id] = p; }); setProdMap(pm);
+      const whByDriver = {}; (whs || []).forEach((w) => { if (!whByDriver[w.driver_id]) whByDriver[w.driver_id] = w; });
+      const whIds = Object.values(whByDriver).map((w) => w.id);
+      // Хүсэлтийн бараа
+      const reqIds = (reqs || []).map((r) => r.id);
+      const reqItems = reqIds.length ? await fetchInChunks("inv_transfer_items", reqIds, { select: "request_id, product_id, quantity", filterColumn: "request_id", chunkSize: 200 }) : [];
+      const itemsByReq = {}; (reqItems || []).forEach((it) => { (itemsByReq[it.request_id] = itemsByReq[it.request_id] || []).push(it); });
+      // Одоогийн үлдэгдэл (жолоочийн агуулахууд)
+      const stock = whIds.length ? await fetchInChunks("inv_stock", whIds, { select: "warehouse_id, product_id, quantity", filterColumn: "warehouse_id", chunkSize: 100 }) : [];
+      // Өнгөрсөн өдөр бол тэр өдрийн төгсгөлөөс хойшхи хөдөлгөөнийг буцааж хасна
+      const delta = {}; // `${wh}|${pid}` → тэр өдрөөс хойш нэмэгдсэн тоо
+      if (!isToday && whIds.length) {
+        const mv = await fetchAllRowsParallel(() => supabase.from("inv_movements").select("product_id, warehouse_id, to_warehouse_id, movement_type, quantity").gte("created_at", eIso).or(`warehouse_id.in.(${whIds.join(",")}),to_warehouse_id.in.(${whIds.join(",")})`));
+        (mv || []).forEach((m) => {
+          const q = Number(m.quantity || 0);
+          const k1 = `${m.warehouse_id}|${m.product_id}`;
+          if (whIds.includes(m.warehouse_id)) {
+            if (m.movement_type === "in" || m.movement_type === "adjust" || m.movement_type === "adjustment") delta[k1] = (delta[k1] || 0) + q;
+            else if (m.movement_type === "out" || m.movement_type === "transfer") delta[k1] = (delta[k1] || 0) - q;
+          }
+          if (m.movement_type === "transfer" && m.to_warehouse_id && whIds.includes(m.to_warehouse_id)) { const k2 = `${m.to_warehouse_id}|${m.product_id}`; delta[k2] = (delta[k2] || 0) + q; }
+        });
+      }
+      const stockByWh = {};
+      (stock || []).forEach((st) => {
+        const k = `${st.warehouse_id}|${st.product_id}`;
+        const q = Number(st.quantity || 0) - (delta[k] || 0);
+        if (q > 0) (stockByWh[st.warehouse_id] = stockByWh[st.warehouse_id] || []).push({ product_id: st.product_id, qty: q });
+      });
+      const out = (drivers || []).filter((d) => d.is_active !== false).map((d) => {
+        const wh = whByDriver[d.id] || null;
+        const myReqs = (reqs || []).filter((r) => r.requester_id === d.id).map((r) => ({ ...r, items: itemsByReq[r.id] || [] }));
+        const manual = myReqs.filter((r) => !r.is_surplus && r.status !== "rejected");
+        const surplus = myReqs.filter((r) => r.is_surplus && r.status !== "rejected");
+        const kind = manual.length ? "done" : surplus.length ? "surplus" : "none";
+        const left = wh ? (stockByWh[wh.id] || []) : [];
+        const leftQty = left.reduce((s, x) => s + x.qty, 0);
+        const retQty = (list) => list.reduce((s, r) => s + r.items.reduce((a, it) => a + Number(it.quantity || 0), 0), 0);
+        return { d, wh, kind, manual, surplus, manualQty: retQty(manual), surplusQty: retQty(surplus), left, leftTypes: left.length, leftQty };
+      });
+      setRows(out);
+    } catch (e) { console.error("[warehouse daily report]", e); setRows([]); }
+    finally { setLoading(false); }
+  };
+  useEffect(() => { load(); }, [date]);
+
+  const KIND = {
+    done: { lbl: "✅ Бараа буцаасан", color: T.ok, bg: T.okSoft },
+    surplus: { lbl: "⚠ Буцаалт хийгээгүй · зөвхөн илүү бараа", color: T.warn, bg: T.warnSoft },
+    none: { lbl: "❌ Буцаалт хийгээгүй", color: T.err, bg: T.errSoft },
+  };
+  const ORDER = { none: 0, surplus: 1, done: 2 };
+  const counts = { all: rows.length, done: rows.filter((r) => r.kind === "done").length, surplus: rows.filter((r) => r.kind === "surplus").length, none: rows.filter((r) => r.kind === "none").length };
+  const list = rows.filter((r) => filter === "all" || r.kind === filter).sort((a, b) => (ORDER[a.kind] - ORDER[b.kind]) || (b.leftQty - a.leftQty));
+  const fmtTime = (t) => t ? new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "";
+  const shift = (n) => { const d = new Date(`${date}T00:00:00`); d.setDate(d.getDate() + n); setDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`); };
+  const leftAmtOf = (r) => r.left.reduce((s, x) => s + x.qty * Number(prodMap[x.product_id]?.sale_price || 0), 0);
+  const stLbl = (st) => st === "completed" ? "зөвшөөрсөн" : st === "pending" ? "хүлээгдэж буй" : st;
+
+  const exportXlsx = () => {
+    const data = rows.map((r) => ({ "Жолооч": r.d.name, "Төлөв": KIND[r.kind].lbl, "Гараар буцаасан (ш)": r.manualQty, "Илүү бараа (ш)": r.surplusQty, "Үлдсэн төрөл": r.leftTypes, "Үлдсэн ширхэг": r.leftQty, "Үлдсэн дүн ₮": Math.round(leftAmtOf(r)) }));
+    const ws = XLSX.utils.json_to_sheet(data); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Агуулах"); XLSX.writeFile(wb, `aguulah_${date}.xlsx`);
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="glass rounded-2xl p-3 flex items-center gap-2 flex-wrap">
+        <button onClick={() => shift(-1)} className="press-btn px-2.5 py-1.5 rounded-lg text-xs" style={{ background: T.surfaceAlt, color: T.ink, border: `1px solid ${T.border}` }}>‹</button>
+        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="px-3 py-1.5 rounded-lg text-sm" style={{ background: T.surfaceAlt, border: `1px solid ${T.borderStrong}`, color: T.ink, fontFamily: FM }} />
+        <button onClick={() => shift(1)} className="press-btn px-2.5 py-1.5 rounded-lg text-xs" style={{ background: T.surfaceAlt, color: T.ink, border: `1px solid ${T.border}` }}>›</button>
+        <div className="flex gap-1 flex-wrap">
+          {[["all", "Бүгд"], ["none", "❌ Хийгээгүй"], ["surplus", "⚠ Зөвхөн илүү"], ["done", "✅ Буцаасан"]].map(([k, lbl]) => (
+            <button key={k} onClick={() => setFilter(k)} className="press-btn px-3 py-1.5 rounded-full text-xs"
+              style={{ background: filter === k ? T.highlight : T.surfaceAlt, color: filter === k ? "#fff" : T.ink, border: `1px solid ${filter === k ? "transparent" : T.borderStrong}`, fontFamily: FS, fontWeight: 600 }}>{lbl} ({counts[k]})</button>
+          ))}
+        </div>
+        <div className="flex-1" />
+        <button onClick={load} className="press-btn px-3 py-1.5 rounded-lg text-xs" style={{ background: T.surfaceAlt, color: T.ink, border: `1px solid ${T.border}`, fontFamily: FS }}>🔄</button>
+        <button onClick={exportXlsx} className="press-btn px-3 py-1.5 rounded-lg text-xs" style={{ background: T.ok, color: "#fff", fontFamily: FS, fontWeight: 700 }}>📊 Excel</button>
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        {[["✅ Бараа буцаасан", counts.done, T.ok], ["⚠ Зөвхөн илүү бараа", counts.surplus, T.warn], ["❌ Буцаалт хийгээгүй", counts.none, T.err]].map(([lbl, n, c], i) => (
+          <div key={i} className="glass rounded-2xl p-3" style={{ borderTop: `3px solid ${c}` }}>
+            <div style={{ color: T.muted, fontFamily: FM }} className="text-[10px] uppercase tracking-wider">{lbl}</div>
+            <div style={{ color: c, fontFamily: FD, fontWeight: 800 }} className="text-2xl tabular-nums">{n}</div>
+          </div>
+        ))}
+      </div>
+      {loading ? (
+        <div className="glass rounded-2xl p-8 text-center"><Loader2 className="spin mx-auto" size={20} style={{ color: T.muted }} /></div>
+      ) : list.length === 0 ? (
+        <div className="glass rounded-2xl p-8 text-center" style={{ color: T.muted, fontFamily: FS }}>Жолооч алга</div>
+      ) : (
+        <div className="space-y-2">
+          {list.map((r) => {
+            const k = KIND[r.kind];
+            const leftAmt = leftAmtOf(r);
+            return (
+              <div key={r.d.id} className="glass rounded-xl p-3" style={{ borderLeft: `3px solid ${k.color}` }}>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span style={{ color: T.ink, fontFamily: FS, fontWeight: 700 }} className="text-sm">🚚 {r.d.name}</span>
+                  <span className="px-2 py-0.5 rounded-md text-[11px]" style={{ background: k.bg, color: k.color, fontFamily: FS, fontWeight: 700 }}>{k.lbl}</span>
+                  {!r.wh && <span className="text-[10px]" style={{ color: T.muted, fontFamily: FM }}>агуулахгүй</span>}
+                  <div className="flex-1" />
+                  <button onClick={() => setPopup({ r })} className="press-btn px-2.5 py-1 rounded-lg text-xs" style={{ background: r.leftQty > 0 ? T.surfaceAlt : "transparent", color: r.leftQty > 0 ? T.ink : T.muted, border: `1px solid ${T.border}`, fontFamily: FM, fontWeight: 700 }}>
+                    📦 Үлдсэн: {r.leftTypes} төрөл · {r.leftQty} ш · {Math.round(leftAmt).toLocaleString()}₮
+                  </button>
+                </div>
+                {(r.manual.length > 0 || r.surplus.length > 0) && (
+                  <div className="flex flex-wrap gap-1.5 mt-2 text-[11px]" style={{ fontFamily: FM }}>
+                    {r.manual.map((q) => <span key={q.id} className="px-2 py-0.5 rounded-md" style={{ background: T.okSoft, color: T.ok }}>🔄 {fmtTime(q.created_at)} · {q.items.length} төрөл / {q.items.reduce((a, it) => a + Number(it.quantity || 0), 0)}ш · {stLbl(q.status)}</span>)}
+                    {r.surplus.map((q) => <span key={q.id} className="px-2 py-0.5 rounded-md" style={{ background: T.warnSoft, color: T.warn }}>⚡ {fmtTime(q.created_at)} · илүү {q.items.length} төрөл / {q.items.reduce((a, it) => a + Number(it.quantity || 0), 0)}ш · {stLbl(q.status)}</span>)}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {popup && (
+        <Modal onClose={() => setPopup(null)} title={`📦 ${popup.r.d.name} — үлдсэн бараа (${date})`} maxW="max-w-lg">
+          {popup.r.left.length === 0 ? (
+            <div className="text-center py-6" style={{ color: T.muted, fontFamily: FS }}>Үлдэгдэл алга — бүгдийг буцаасан</div>
+          ) : (
+            <div className="space-y-1 max-h-[60vh] overflow-y-auto">
+              {[...popup.r.left].sort((a, b) => b.qty - a.qty).map((x) => {
+                const pr = prodMap[x.product_id] || {};
+                return (
+                  <div key={x.product_id} className="flex items-center justify-between gap-2 rounded-lg px-3 py-1.5" style={{ background: T.surfaceAlt }}>
+                    <div className="min-w-0"><div style={{ color: T.ink, fontFamily: FS, fontWeight: 600 }} className="text-xs truncate">{pr.name || x.product_id.slice(0, 8)}</div><div style={{ color: T.muted, fontFamily: FM }} className="text-[10px]">{pr.sku || ""}</div></div>
+                    <span style={{ color: T.ink, fontFamily: FM, fontWeight: 800 }} className="text-sm tabular-nums">×{x.qty}</span>
+                  </div>
+                );
+              })}
+              <div className="flex justify-between px-3 pt-2 text-xs" style={{ color: T.ink, fontFamily: FM, fontWeight: 800, borderTop: `1px solid ${T.border}` }}>
+                <span>Нийт</span><span>{popup.r.leftTypes} төрөл · {popup.r.leftQty} ш</span>
+              </div>
+            </div>
+          )}
+        </Modal>
+      )}
     </div>
   );
 }
@@ -43163,6 +43332,7 @@ function NewTransferRequestModal({ isReturn, surplusOnly = false, myWarehouse, w
         from_warehouse_id: sourceWh.id,
         to_warehouse_id: targetWh.id,
         status: "pending", is_return: isReturn,
+        is_surplus: !!(isReturn && surplusOnly), // ⚡ Илүү бараа буцаах (автомат) vs 🔄 гараар буцаах — агуулахын тайланд ялгана
         notes: notes.trim() || null,
       }).select().single();
       if (reqErr) throw reqErr;
@@ -46398,6 +46568,7 @@ function ManagerDashboard({ profile }) {
               <SidebarTab active={view === "livemap"} onClick={() => { setView("livemap"); setSidebarOpen(false); }} icon={MapPin}>Газрын зураг</SidebarTab>
               <SidebarTab active={view === "dashboard"} onClick={() => { setView("dashboard"); setSidebarOpen(false); }} icon={BarChart3}>Дашборд</SidebarTab>
               <SidebarTab active={view === "tasks"} onClick={() => { setView("tasks"); setSidebarOpen(false); }} icon={ClipboardCheck}>Даалгавар</SidebarTab>
+              <SidebarTab active={view === "wh-daily"} onClick={() => { setView("wh-daily"); setSidebarOpen(false); }} icon={Package}>📦 Агуулахын тайлан</SidebarTab>
             </SidebarSection>
 
             <SidebarSection label="Хүсэлтүүд" icon={Inbox}>
@@ -46535,6 +46706,7 @@ function ManagerDashboard({ profile }) {
           <OperatorShiftReportView profile={profile} canEdit={true} />
         )}
 
+        {view === "wh-daily" && <WarehouseDailyReportView profile={profile} />}
         {view === "op-cancelled" && (
           <CancelledNumbersView profile={profile} />
         )}
