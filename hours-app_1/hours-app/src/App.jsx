@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.11.16-kpi-salary2";
+const BUILD_VERSION = "v2026.11.16-kpi-salary3";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -21324,7 +21324,7 @@ function OperatorKPIReportView({ profile }) {
             {reportData.reduce((s, op) => { const sd = salaryData[op.id]; return s + (sd && sd.avgRate ? op.delivered * sd.avgRate : 0); }, 0).toLocaleString()}₮
           </div>
           <div style={{ color: T.muted, fontFamily: FM }} className="text-[9px]">
-            хүргэсэн × ханш (≥33% 1500 · 30–32% 1200 · 27–29% 1000 · ≤26% 800) · Өдрөөр: {Math.round(reportData.reduce((s, op) => s + ((salaryData[op.id] || {}).dailyPay || 0), 0)).toLocaleString()}₮
+            хүргэсэн × ханш (≥33% 1500 · 30–32% 1200 · 27–29% 1000 · ≤26% 800) · ×1500-аар: {(totals.delivered * 1500).toLocaleString()}₮
           </div>
         </div>
       </div>
@@ -21396,11 +21396,9 @@ function OperatorKPIReportView({ profile }) {
                       <div style={{ color: T.muted, fontFamily: FM }} className="text-[9px]">
                         {r === null || r === undefined ? "ээлжийн тайлан алга" : <>Цалин ({op.delivered}×{r} = {(op.delivered * r).toLocaleString()}₮) · дундаж <b style={{ color: T.ink }}>{sd.avgPct.toFixed(1)}%</b></>}
                       </div>
-                      {sd.dailyKnown > 0 && (
-                        <div style={{ color: "#1D4ED8", fontFamily: FM, fontWeight: 700 }} className="text-[10px] tabular-nums" title="Өдөр бүрийн ээлжийн хувиар тооцсон">
-                          Өдрөөр: ({sd.dailyFormula} = {Math.round(sd.dailyPay).toLocaleString()}₮)
-                        </div>
-                      )}
+                      <div style={{ color: "#1D4ED8", fontFamily: FM, fontWeight: 700 }} className="text-[10px] tabular-nums" title="Амжилттай захиалга × 1500 (хувиас хамааралгүй)">
+                        ({op.delivered}×1500 = {(op.delivered * 1500).toLocaleString()}₮)
+                      </div>
                     </div>
                   ); })()}
                 </div>
