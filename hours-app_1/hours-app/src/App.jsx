@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.11.16-wh-daily3";
+const BUILD_VERSION = "v2026.11.16-kpi-salary";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -20895,6 +20895,7 @@ function OperatorKPIReportView({ profile }) {
   const [calls, setCalls] = useState([]);
   const [orders, setOrders] = useState([]);
   const [operators, setOperators] = useState([]);
+  const [shiftSel, setShiftSel] = useState([]); // 📊 Ээлжийн тайлангийн архив (op_shift_selections) — хувиар цалингийн ханш тодорхойлно
   const [loading, setLoading] = useState(true);
 
   // Period filter
@@ -20958,7 +20959,9 @@ function OperatorKPIReportView({ profile }) {
           ? new Date(Date.now() + 86400000) : periodRange.end;
         const startIso = rangeStart.toISOString();
         const endIso = rangeEnd.toISOString();
-        const [callData, ordData, { data: pgData }, { data: opData }] = await Promise.all([
+        const dStr = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        const lastDay = new Date(rangeEnd.getTime() - 1);
+        const [callData, ordData, { data: pgData }, { data: opData }, { data: shData }] = await Promise.all([
           fetchAllRowsParallel(() => supabase.from("biz_calls")
             .select("phone, call_status, created_by, created_at, fb_page_id, notes")
             .gte("created_at", startIso).lt("created_at", endIso)),
@@ -20970,7 +20973,9 @@ function OperatorKPIReportView({ profile }) {
             .select("id, name, role, job_title")
             .in("role", ["admin", "manager", "operator", "merchant"])
             .order("name"),
+          supabase.from("op_shift_selections").select("date, shift, worker_ids, worker_orders, handalt_total").gte("date", dStr(rangeStart)).lte("date", dStr(lastDay)),
         ]);
+        setShiftSel(shData || []);
         setFbPages(pgData || []);
         logDev("[KPI Report] Calls:", callData?.length, "Orders:", ordData?.length, "Users:", opData?.length);
         setCalls(callData || []);
@@ -21082,6 +21087,51 @@ function OperatorKPIReportView({ profile }) {
   }, [filteredCalls, filteredOrders, operators]);
 
   // Нийт мөр
+  // 💰 Цалин: амжилттай (хүргэсэн) захиалга × ханш. Ханш = ээлжийн тайлангийн гүйцэтгэлийн хувиас:
+  //    ≥33% → 1500 · 30–32% → 1200 · 27–29% → 1000 · ≤26% → 800
+  const rateOf = (pct) => pct === null || pct === undefined ? null : (Math.round(pct) >= 33 ? 1500 : Math.round(pct) >= 30 ? 1200 : Math.round(pct) >= 27 ? 1000 : 800);
+  const salaryData = useMemo(() => {
+    const SHIFT_END = { morning: 15, evening: 21 };
+    const now = Date.now();
+    const perOp = {}; // id → { orders, allot, days: { date: { orders, allot } } }
+    (shiftSel || []).forEach((r) => {
+      const endH = SHIFT_END[r.shift]; if (endH === undefined) return;
+      if (new Date(`${r.date}T${String(endH).padStart(2, "0")}:00:00`).getTime() > now) return; // дуусаагүй ээлж
+      const ids = Array.isArray(r.worker_ids) ? r.worker_ids : [];
+      const h = Number(r.handalt_total) || 0;
+      const per = ids.length > 0 && h > 0 ? h / ids.length : 0;
+      ids.forEach((id) => {
+        const o = Number((r.worker_orders || {})[id]) || 0;
+        const e = (perOp[id] = perOp[id] || { orders: 0, allot: 0, days: {} });
+        e.orders += o; e.allot += per;
+        const d = (e.days[r.date] = e.days[r.date] || { orders: 0, allot: 0 }); d.orders += o; d.allot += per;
+      });
+    });
+    // Хүргэсэн захиалгыг өдрөөр (захиалга үүссэн өдөр) — өдөр тутмын хувиар бодоход
+    const delByDay = {}; // opId → { date: n }
+    filteredOrders.forEach((o) => {
+      if (o.status !== "delivered" || !o.taken_by) return;
+      const d = new Date(o.created_at); const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      (delByDay[o.taken_by] = delByDay[o.taken_by] || {})[k] = ((delByDay[o.taken_by] || {})[k] || 0) + 1;
+    });
+    const out = {};
+    Object.keys({ ...perOp, ...delByDay }).forEach((id) => {
+      const e = perOp[id];
+      const avgPct = e && e.allot > 0 ? (e.orders / e.allot) * 100 : null;
+      const avgRate = rateOf(avgPct);
+      const days = delByDay[id] || {};
+      let dailyPay = 0, dailyKnown = 0, dailyUnknown = 0;
+      Object.entries(days).forEach(([date, n]) => {
+        const dd = e && e.days[date];
+        const pct = dd && dd.allot > 0 ? (dd.orders / dd.allot) * 100 : null;
+        const rt = rateOf(pct);
+        if (rt === null) { dailyUnknown += n; dailyPay += n * (avgRate ?? 0); } else { dailyKnown += n; dailyPay += n * rt; }
+      });
+      out[id] = { avgPct, avgRate, dailyPay, dailyKnown, dailyUnknown, shiftDays: e ? Object.keys(e.days).length : 0 };
+    });
+    return out;
+  }, [shiftSel, filteredOrders]);
+
   const totals = useMemo(() => ({
     uniquePhones: reportData.reduce((s, r) => s + r.uniquePhones, 0),
     totalCalls: reportData.reduce((s, r) => s + r.totalCalls, 0),
@@ -21268,7 +21318,10 @@ function OperatorKPIReportView({ profile }) {
             💰 Нийт цалин
           </div>
           <div style={{ fontFamily: FD, fontWeight: 700, color: T.ok }} className="text-2xl tabular-nums">
-            {((totals.uniquePhones * 300) + (totals.delivered * 600)).toLocaleString()}₮
+            {reportData.reduce((s, op) => { const sd = salaryData[op.id]; return s + (sd && sd.avgRate ? op.delivered * sd.avgRate : 0); }, 0).toLocaleString()}₮
+          </div>
+          <div style={{ color: T.muted, fontFamily: FM }} className="text-[9px]">
+            хүргэсэн × ханш (≥33% 1500 · 30–32% 1200 · 27–29% 1000 · ≤26% 800) · Өдрөөр: {Math.round(reportData.reduce((s, op) => s + ((salaryData[op.id] || {}).dailyPay || 0), 0)).toLocaleString()}₮
           </div>
         </div>
       </div>
@@ -21332,14 +21385,21 @@ function OperatorKPIReportView({ profile }) {
                       )}
                     </div>
                   </div>
-                  <div className="text-right">
-                    <div style={{ fontFamily: FD, fontWeight: 700, color: T.ok }} className="text-base tabular-nums">
-                      {((op.uniquePhones * 300) + (op.delivered * 600)).toLocaleString()}₮
+                  {(() => { const sd = salaryData[op.id] || {}; const r = sd.avgRate; return (
+                    <div className="text-right">
+                      <div style={{ fontFamily: FD, fontWeight: 700, color: r === null || r === undefined ? T.muted : T.ok }} className="text-base tabular-nums">
+                        {r === null || r === undefined ? "—" : `${(op.delivered * r).toLocaleString()}₮`}
+                      </div>
+                      <div style={{ color: T.muted, fontFamily: FM }} className="text-[9px]">
+                        {r === null || r === undefined ? "ээлжийн тайлан алга" : <>Цалин ({op.delivered}×{r}) · дундаж <b style={{ color: T.ink }}>{sd.avgPct.toFixed(1)}%</b></>}
+                      </div>
+                      {sd.dailyKnown > 0 && (
+                        <div style={{ color: "#1D4ED8", fontFamily: FM, fontWeight: 700 }} className="text-[10px] tabular-nums" title="Өдөр бүрийн ээлжийн хувиар тооцсон">
+                          Өдрөөр: {Math.round(sd.dailyPay).toLocaleString()}₮{sd.dailyUnknown > 0 ? <span style={{ color: T.muted, fontWeight: 500 }}> ({sd.dailyUnknown} зах. дундажаар)</span> : null}
+                        </div>
+                      )}
                     </div>
-                    <div style={{ color: T.muted, fontFamily: FM }} className="text-[9px]">
-                      Цалин ({op.uniquePhones}×300 + {op.delivered}×600)
-                    </div>
-                  </div>
+                  ); })()}
                 </div>
 
                 {/* Stats grid — дарахад дугаарын жагсаалт popup нээнэ */}
