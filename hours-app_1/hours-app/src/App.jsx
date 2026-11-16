@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.11.16-wh-daily";
+const BUILD_VERSION = "v2026.11.16-wh-daily2";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -5925,6 +5925,9 @@ function WarehouseDailyReportView({ profile }) {
   const [popup, setPopup] = useState(null); // { r }
   const [prodMap, setProdMap] = useState({});
   const [filter, setFilter] = useState("all"); // all | done | surplus | none
+  const [dayMoves, setDayMoves] = useState([]); // тухайн өдрийн хөдөлгөөн — хүсэлтийн дараах үлдэгдэл тооцоход
+  const [eodStock, setEodStock] = useState({}); // whId → [{product_id, qty}] өдрийн төгсгөлийн үлдэгдэл
+  const [selReq, setSelReq] = useState({}); // driverId → сонгосон хүсэлтийн id (default: сүүлийнх)
 
   const load = async () => {
     setLoading(true);
@@ -5949,6 +5952,9 @@ function WarehouseDailyReportView({ profile }) {
       const stock = whIds.length ? await fetchInChunks("inv_stock", whIds, { select: "warehouse_id, product_id, quantity", filterColumn: "warehouse_id", chunkSize: 100 }) : [];
       // Өнгөрсөн өдөр бол тэр өдрийн төгсгөлөөс хойшхи хөдөлгөөнийг буцааж хасна
       const delta = {}; // `${wh}|${pid}` → тэр өдрөөс хойш нэмэгдсэн тоо
+      // Тухайн өдрийн хөдөлгөөн (хүсэлт сонгоход тэр мөчийн үлдэгдлийг буцааж тооцно)
+      const dm = whIds.length ? await fetchAllRowsParallel(() => supabase.from("inv_movements").select("product_id, warehouse_id, to_warehouse_id, movement_type, quantity, created_at").gte("created_at", sIso).lt("created_at", eIso).or(`warehouse_id.in.(${whIds.join(",")}),to_warehouse_id.in.(${whIds.join(",")})`)) : [];
+      setDayMoves(dm || []);
       if (!isToday && whIds.length) {
         const mv = await fetchAllRowsParallel(() => supabase.from("inv_movements").select("product_id, warehouse_id, to_warehouse_id, movement_type, quantity").gte("created_at", eIso).or(`warehouse_id.in.(${whIds.join(",")}),to_warehouse_id.in.(${whIds.join(",")})`));
         (mv || []).forEach((m) => {
@@ -5965,18 +5971,18 @@ function WarehouseDailyReportView({ profile }) {
       (stock || []).forEach((st) => {
         const k = `${st.warehouse_id}|${st.product_id}`;
         const q = Number(st.quantity || 0) - (delta[k] || 0);
-        if (q > 0) (stockByWh[st.warehouse_id] = stockByWh[st.warehouse_id] || []).push({ product_id: st.product_id, qty: q });
+        (stockByWh[st.warehouse_id] = stockByWh[st.warehouse_id] || []).push({ product_id: st.product_id, qty: q }); // 0/сөрөг ч хадгална — өдрийн дундах тооцоонд хэрэгтэй
       });
+      setEodStock(stockByWh); setSelReq({});
       const out = (drivers || []).filter((d) => d.is_active !== false).map((d) => {
         const wh = whByDriver[d.id] || null;
         const myReqs = (reqs || []).filter((r) => r.requester_id === d.id).map((r) => ({ ...r, items: itemsByReq[r.id] || [] }));
         const manual = myReqs.filter((r) => !r.is_surplus && r.status !== "rejected");
         const surplus = myReqs.filter((r) => r.is_surplus && r.status !== "rejected");
         const kind = manual.length ? "done" : surplus.length ? "surplus" : "none";
-        const left = wh ? (stockByWh[wh.id] || []) : [];
-        const leftQty = left.reduce((s, x) => s + x.qty, 0);
         const retQty = (list) => list.reduce((s, r) => s + r.items.reduce((a, it) => a + Number(it.quantity || 0), 0), 0);
-        return { d, wh, kind, manual, surplus, manualQty: retQty(manual), surplusQty: retQty(surplus), left, leftTypes: left.length, leftQty };
+        const allReqs = [...manual, ...surplus].sort((x, y) => new Date(x.created_at) - new Date(y.created_at));
+        return { d, wh, kind, manual, surplus, allReqs, manualQty: retQty(manual), surplusQty: retQty(surplus) };
       });
       setRows(out);
     } catch (e) { console.error("[warehouse daily report]", e); setRows([]); }
@@ -5984,6 +5990,33 @@ function WarehouseDailyReportView({ profile }) {
   };
   useEffect(() => { load(); }, [date]);
 
+  // 📦 Агуулахын үлдэгдэл тухайн мөчид: өдрийн төгсгөлийн үлдэгдлээс t-ээс хойшхи (өдөр доторх) хөдөлгөөнийг буцааж хасна
+  const stockAt = (whId, t) => {
+    const base = eodStock[whId] || [];
+    if (!t) return base.filter((x) => x.qty > 0);
+    const tt = new Date(t).getTime();
+    const adj = {};
+    dayMoves.forEach((m) => {
+      if (new Date(m.created_at).getTime() <= tt) return;
+      const q = Number(m.quantity || 0);
+      if (m.warehouse_id === whId) {
+        if (m.movement_type === "in" || m.movement_type === "adjust" || m.movement_type === "adjustment") adj[m.product_id] = (adj[m.product_id] || 0) + q;
+        else if (m.movement_type === "out" || m.movement_type === "transfer") adj[m.product_id] = (adj[m.product_id] || 0) - q;
+      }
+      if (m.movement_type === "transfer" && m.to_warehouse_id === whId) adj[m.product_id] = (adj[m.product_id] || 0) + q;
+    });
+    const map = {}; base.forEach((x) => { map[x.product_id] = x.qty; });
+    Object.keys(adj).forEach((pid) => { map[pid] = (map[pid] || 0) - adj[pid]; });
+    return Object.entries(map).map(([product_id, qty]) => ({ product_id, qty })).filter((x) => x.qty > 0);
+  };
+  // Жолоочийн сонгосон (эсвэл сүүлийн) хүсэлт + түүний дараах үлдэгдэл
+  const leftOf = (r) => {
+    if (!r.wh) return { left: [], req: null };
+    const req = r.allReqs.find((q) => q.id === selReq[r.d.id]) || r.allReqs[r.allReqs.length - 1] || null;
+    // Хүсэлтийн дараа = зөвшөөрөгдсөн (шилжүүлэг бичигдсэн) мөчөөс хойш; зөвшөөрөгдөөгүй бол өдрийн төгсгөл
+    const t = req ? (req.status === "completed" && req.approved_at ? new Date(new Date(req.approved_at).getTime() + 1500).toISOString() : null) : null;
+    return { left: stockAt(r.wh.id, t), req };
+  };
   const KIND = {
     done: { lbl: "✅ Бараа буцаасан", color: T.ok, bg: T.okSoft },
     surplus: { lbl: "⚠ Буцаалт хийгээгүй · зөвхөн илүү бараа", color: T.warn, bg: T.warnSoft },
@@ -5991,14 +6024,15 @@ function WarehouseDailyReportView({ profile }) {
   };
   const ORDER = { none: 0, surplus: 1, done: 2 };
   const counts = { all: rows.length, done: rows.filter((r) => r.kind === "done").length, surplus: rows.filter((r) => r.kind === "surplus").length, none: rows.filter((r) => r.kind === "none").length };
-  const list = rows.filter((r) => filter === "all" || r.kind === filter).sort((a, b) => (ORDER[a.kind] - ORDER[b.kind]) || (b.leftQty - a.leftQty));
+  const rowsX = rows.map((r) => { const { left, req } = leftOf(r); return { ...r, left, req, leftTypes: left.length, leftQty: left.reduce((s, x) => s + x.qty, 0) }; });
+  const list = rowsX.filter((r) => filter === "all" || r.kind === filter).sort((a, b) => (ORDER[a.kind] - ORDER[b.kind]) || (b.leftQty - a.leftQty));
   const fmtTime = (t) => t ? new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "";
   const shift = (n) => { const d = new Date(`${date}T00:00:00`); d.setDate(d.getDate() + n); setDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`); };
   const leftAmtOf = (r) => r.left.reduce((s, x) => s + x.qty * Number(prodMap[x.product_id]?.sale_price || 0), 0);
   const stLbl = (st) => st === "completed" ? "зөвшөөрсөн" : st === "pending" ? "хүлээгдэж буй" : st;
 
   const exportXlsx = () => {
-    const data = rows.map((r) => ({ "Жолооч": r.d.name, "Төлөв": KIND[r.kind].lbl, "Гараар буцаасан (ш)": r.manualQty, "Илүү бараа (ш)": r.surplusQty, "Үлдсэн төрөл": r.leftTypes, "Үлдсэн ширхэг": r.leftQty, "Үлдсэн дүн ₮": Math.round(leftAmtOf(r)) }));
+    const data = rowsX.map((r) => ({ "Жолооч": r.d.name, "Төлөв": KIND[r.kind].lbl, "Гараар буцаасан (ш)": r.manualQty, "Илүү бараа (ш)": r.surplusQty, "Үлдсэн төрөл": r.leftTypes, "Үлдсэн ширхэг": r.leftQty, "Үлдсэн дүн ₮": Math.round(leftAmtOf(r)) }));
     const ws = XLSX.utils.json_to_sheet(data); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Агуулах"); XLSX.writeFile(wb, `aguulah_${date}.xlsx`);
   };
 
@@ -6044,12 +6078,22 @@ function WarehouseDailyReportView({ profile }) {
                   <div className="flex-1" />
                   <button onClick={() => setPopup({ r })} className="press-btn px-2.5 py-1 rounded-lg text-xs" style={{ background: r.leftQty > 0 ? T.surfaceAlt : "transparent", color: r.leftQty > 0 ? T.ink : T.muted, border: `1px solid ${T.border}`, fontFamily: FM, fontWeight: 700 }}>
                     📦 Үлдсэн: {r.leftTypes} төрөл · {r.leftQty} ш · {Math.round(leftAmt).toLocaleString()}₮
+                    <span className="ml-1" style={{ color: T.muted, fontWeight: 500 }}>{r.req ? (r.req.status === "completed" ? `· ${fmtTime(r.req.approved_at || r.req.created_at)} хүсэлтийн дараа` : "· хүсэлт зөвшөөрөгдөөгүй, өдрийн төгсгөл") : "· өдрийн төгсгөл"}</span>
                   </button>
                 </div>
                 {(r.manual.length > 0 || r.surplus.length > 0) && (
                   <div className="flex flex-wrap gap-1.5 mt-2 text-[11px]" style={{ fontFamily: FM }}>
-                    {r.manual.map((q) => <span key={q.id} className="px-2 py-0.5 rounded-md" style={{ background: T.okSoft, color: T.ok }}>🔄 {fmtTime(q.created_at)} · {q.items.length} төрөл / {q.items.reduce((a, it) => a + Number(it.quantity || 0), 0)}ш · {stLbl(q.status)}</span>)}
-                    {r.surplus.map((q) => <span key={q.id} className="px-2 py-0.5 rounded-md" style={{ background: T.warnSoft, color: T.warn }}>⚡ {fmtTime(q.created_at)} · илүү {q.items.length} төрөл / {q.items.reduce((a, it) => a + Number(it.quantity || 0), 0)}ш · {stLbl(q.status)}</span>)}
+                    {r.allReqs.map((q) => {
+                      const on = r.req && r.req.id === q.id;
+                      const c = q.is_surplus ? T.warn : T.ok, bg = q.is_surplus ? T.warnSoft : T.okSoft;
+                      return (
+                        <button key={q.id} onClick={() => setSelReq((p) => ({ ...p, [r.d.id]: q.id }))} className="press-btn px-2 py-0.5 rounded-md"
+                          style={{ background: on ? c : bg, color: on ? "#fff" : c, border: `1px solid ${on ? c : "transparent"}`, fontFamily: FM, fontWeight: on ? 700 : 500 }}
+                          title="Энэ хүсэлтийн дараах үлдэгдлийг харах">
+                          {q.is_surplus ? "⚡" : "🔄"} {fmtTime(q.created_at)} · {q.is_surplus ? "илүү " : ""}{q.items.length} төрөл / {q.items.reduce((a, it) => a + Number(it.quantity || 0), 0)}ш · {stLbl(q.status)}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -6058,7 +6102,7 @@ function WarehouseDailyReportView({ profile }) {
         </div>
       )}
       {popup && (
-        <Modal onClose={() => setPopup(null)} title={`📦 ${popup.r.d.name} — үлдсэн бараа (${date})`} maxW="max-w-lg">
+        <Modal onClose={() => setPopup(null)} title={`📦 ${popup.r.d.name} — үлдсэн бараа (${date}${popup.r.req && popup.r.req.status === "completed" ? " · " + fmtTime(popup.r.req.approved_at || popup.r.req.created_at) + " хүсэлтийн дараа" : ""})`} maxW="max-w-lg">
           {popup.r.left.length === 0 ? (
             <div className="text-center py-6" style={{ color: T.muted, fontFamily: FS }}>Үлдэгдэл алга — бүгдийг буцаасан</div>
           ) : (
