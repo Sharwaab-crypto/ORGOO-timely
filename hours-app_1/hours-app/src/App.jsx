@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.11.16-kpi-salary3";
+const BUILD_VERSION = "v2026.11.28-product-location";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -10322,11 +10322,14 @@ function InventoryView({ profile, isAdmin = false }) {
                       <div style={{ fontFamily: FS, fontWeight: 600, color: T.ink }} className="text-sm mt-1 truncate">
                         {p.name}
                       </div>
-                      {p.sku && (
-                        <div style={{ color: T.muted, fontFamily: FM }} className="text-[10px]">
-                          SKU: {p.sku}
-                        </div>
-                      )}
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {p.sku && (
+                          <div style={{ color: T.muted, fontFamily: FM }} className="text-[10px]">
+                            SKU: {p.sku}
+                          </div>
+                        )}
+                        <WhLocBadge loc={p.location} />
+                      </div>
                     </div>
                   </div>
 
@@ -12805,9 +12808,24 @@ function MovementsView({ profile }) {
 //  TRANSFER REQUESTS VIEW — Хүргэгчдийн бараа авах/буцаах хүсэлт
 // ═══════════════════════════════════════════════════════════════════════════
 // 🔤 Бараа хүсэлтийн мөрүүдийг нэрийн цагаан толгойн дарааллаар — жолооч, ахлах/админ хоёулаа ижил дараалал харна
+// 📍 Барааны байршил "A3" (эгнээний үсэг + тавиурын дугаар) — эрэмбэлэх түлхүүр: A1 < A2 < A10 < B1; байршилгүй нь хамгийн сүүлд
+const locKey = (loc) => {
+  const m = String(loc || "").trim().toUpperCase().match(/^([A-Z]{1,2})\s*-?\s*(\d{1,3})$/);
+  return m ? `${m[1].padStart(2, " ")}${m[2].padStart(3, "0")}` : "~~~";
+};
+const WhLocBadge = ({ loc, size = "xs" }) => loc ? (
+  <span className={`inline-flex items-center gap-0.5 rounded-md font-bold tabular-nums ${size === "sm" ? "text-[11px] px-2 py-0.5" : "text-[10px] px-1.5 py-0.5"}`}
+    style={{ background: "rgba(14,156,142,0.14)", color: "#0a645c", border: "1px solid rgba(14,156,142,0.35)", fontFamily: FM, letterSpacing: ".02em" }} title="Агуулахын байршил (эгнээ + тавиур)">
+    📍 {String(loc).toUpperCase()}
+  </span>
+) : null;
+// Хүсэлтийн бараа: байршлаар (A1, A2, B1…) эрэмбэлж, байршилгүйг нэрээр нь сүүлд
 const sortReqItemsByName = (list, products = []) => [...(list || [])].sort((a, b) => {
-  const na = String(a.product_name || products.find((p) => p.id === a.product_id)?.name || "");
-  const nb = String(b.product_name || products.find((p) => p.id === b.product_id)?.name || "");
+  const pa = products.find((p) => p.id === a.product_id), pb = products.find((p) => p.id === b.product_id);
+  const ka = locKey(pa?.location), kb = locKey(pb?.location);
+  if (ka !== kb) return ka < kb ? -1 : 1;
+  const na = String(a.product_name || pa?.name || "");
+  const nb = String(b.product_name || pb?.name || "");
   return na.localeCompare(nb, "mn", { sensitivity: "base" });
 });
 function TransferRequestsView({ profile }) {
@@ -13140,6 +13158,7 @@ function TransferRequestsView({ profile }) {
                       {it.product_name || prod?.name}
                     </div>
                     <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                      <WhLocBadge loc={prod?.location} />
                       {(it.product_sku || prod?.sku) && (
                         <span style={{ color: T.muted, fontFamily: FM }} className="text-[10px]">
                           {it.product_sku || prod?.sku}
@@ -14267,6 +14286,10 @@ function ProductFormModal({ product, categories, profile, onSave, onAddCategory,
   const [salePrice, setSalePrice] = useState(product?.sale_price ? String(product.sale_price) : "");
   const [stock, setStock] = useState(product?.stock ? String(product.stock) : "0");
   const [minStock, setMinStock] = useState(product?.min_stock ? String(product.min_stock) : "0");
+  // 📍 Байршил: эгнээ (A–Z) + тавиурын дугаар → "A3"
+  const locM = String(product?.location || "").toUpperCase().match(/^([A-Z]{1,2})\s*-?\s*(\d{1,3})$/);
+  const [locRow, setLocRow] = useState(locM ? locM[1] : "");
+  const [locShelf, setLocShelf] = useState(locM ? locM[2] : "");
   const [description, setDescription] = useState(product?.description || "");
   const [usageGuide, setUsageGuide] = useState(product?.usage_guide || "");
   const [cautions, setCautions] = useState(product?.cautions || "");
@@ -14520,6 +14543,25 @@ function ProductFormModal({ product, categories, profile, onSave, onAddCategory,
             </div>
           </div>
 
+          {/* 📍 Агуулахын байршил */}
+          <div className="rounded-xl p-3" style={{ background: "rgba(14,156,142,0.06)", border: "1px solid rgba(14,156,142,0.2)" }}>
+            <label style={{ color: "#0a645c", fontFamily: FM, fontWeight: 700 }} className="text-[10px] uppercase tracking-wider mb-1 flex items-center gap-1">
+              📍 Агуулахын байршил <span style={{ color: T.muted, fontWeight: 400 }}>(эгнээ + тавиур)</span>
+            </label>
+            <div className="grid grid-cols-[1fr_1fr_auto] gap-2 items-center">
+              <select value={locRow} onChange={(e) => setLocRow(e.target.value)} style={inputStyle} className={inputClass}>
+                <option value="">Эгнээ…</option>
+                {"ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((ch) => <option key={ch} value={ch}>Эгнээ {ch}</option>)}
+              </select>
+              <input type="number" min="1" max="999" value={locShelf} onChange={(e) => setLocShelf(e.target.value.replace(/\D/g, "").slice(0, 3))}
+                placeholder="Тавиур №" style={inputStyle} className={inputClass} disabled={!locRow} />
+              <div className="min-w-[56px] text-center">
+                {locRow && locShelf ? <WhLocBadge loc={`${locRow}${Number(locShelf)}`} size="sm" /> : <span style={{ color: T.mutedSoft, fontFamily: FM }} className="text-[10px]">—</span>}
+              </div>
+            </div>
+            {locRow && !locShelf && <div style={{ color: T.warn, fontFamily: FM }} className="text-[10px] mt-1">Тавиурын дугаар бичнэ үү (жишээ: 1, 2, 3…)</div>}
+          </div>
+
           {/* 🔗 FB Page холбоо */}
           <div className="rounded-xl p-3" style={{ background: "rgba(59,130,246,0.06)", border: "1px solid rgba(59,130,246,0.2)" }}>
             <label style={{ color: "#1d4ed8", fontFamily: FM, fontWeight: 700 }} className="text-[10px] uppercase tracking-wider mb-1 flex items-center gap-1">
@@ -14589,6 +14631,7 @@ function ProductFormModal({ product, categories, profile, onSave, onAddCategory,
                   cautions: cautions.trim() || null,
                   image_url: finalImageUrl || null,
                   fb_page_id: fbPageId || null, // 🔗 FB Page холбоо
+                  location: locRow && locShelf ? `${locRow}${Number(locShelf)}` : null, // 📍 A3
                 });
               } catch (e) {
                 alert("Зураг хадгалахад алдаа: " + e.message);
@@ -15767,7 +15810,7 @@ function CallCenterView({ profile }) {
       const calls60Days = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString();
       const callCols = "id, phone, call_status, created_at, created_by, fb_page_id, notes, customer_name, customer_id, duration, record_url";
       // ⚡ Бараа: урт текст (description/usage_guide/cautions) хасна — popup нээхэд тусдаа татдаг. 236KB → ~90KB
-      const CC_PROD_COLS = "id, name, sku, barcode, category_id, unit, cost_price, sale_price, stock, min_stock, image_url, fb_page_id, is_active, is_locked, created_at";
+      const CC_PROD_COLS = "id, name, sku, barcode, category_id, unit, cost_price, sale_price, stock, min_stock, image_url, fb_page_id, is_active, is_locked, created_at, location";
       const callsQuery = isMerchant && allowedPageIds.length > 0
         ? supabase.from("biz_calls").select(callCols).in("fb_page_id", allowedPageIds).gte("created_at", calls60Days).order("created_at", { ascending: false }).limit(3000)
         : supabase.from("biz_calls").select(callCols).gte("created_at", calls60Days).order("created_at", { ascending: false }).limit(3000);
@@ -42711,7 +42754,7 @@ function DriverRequestsView({ profile }) {
       const from = (reqPage - 1) * REQ_PAGE_SIZE;
       const [{ data: reqData, error: reqErr, count: reqCount }, { data: prdData, error: prdErr }, { data: stkData, error: stkErr }] = await Promise.all([
         reqQuery.order("created_at", { ascending: false }).range(from, from + REQ_PAGE_SIZE - 1),
-        supabase.from("inv_products").select("id, name, sku, image_url, sale_price, category_id").eq("is_active", true),
+        supabase.from("inv_products").select("id, name, sku, image_url, sale_price, category_id, location").eq("is_active", true),
         fetchAllRowsParallel(() => supabase.from("inv_stock").select("product_id, warehouse_id, quantity").gt("quantity", 0)).then((d) => ({ data: d })), // ⚡ зэрэгцээ хуудаслалт + зөвхөн үлдэгдэлтэй мөр
       ]);
       if (reqErr) console.error("Request fetch error:", reqErr);
@@ -42910,9 +42953,12 @@ function DriverRequestsView({ profile }) {
                             className="text-[9px] line-clamp-2">
                             {it.product_name}
                           </div>
-                          <div style={{ fontFamily: FD, fontWeight: 700, color: T.highlight }}
-                            className="text-[10px] tabular-nums mt-0.5">
-                            ×{Number(it.quantity)}
+                          <div className="flex items-center justify-between gap-1 mt-0.5">
+                            <div style={{ fontFamily: FD, fontWeight: 700, color: T.highlight }}
+                              className="text-[10px] tabular-nums">
+                              ×{Number(it.quantity)}
+                            </div>
+                            <WhLocBadge loc={product?.location} />
                           </div>
                         </div>
                       </div>
@@ -43110,12 +43156,15 @@ function DriverRequestsView({ profile }) {
                           <div style={{ fontFamily: FS, fontWeight: 600, color: T.ink }} className="text-xs truncate">
                             {it.product_name}
                           </div>
-                          {it.product_sku && (
-                            <div style={{ color: T.muted, fontFamily: FD }} className="text-[10px]">
-                              {it.product_sku}
-                              {price > 0 && ` · ${Number(price).toLocaleString()}₮`}
-                            </div>
-                          )}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <WhLocBadge loc={product?.location} />
+                            {it.product_sku && (
+                              <div style={{ color: T.muted, fontFamily: FD }} className="text-[10px]">
+                                {it.product_sku}
+                                {price > 0 && ` · ${Number(price).toLocaleString()}₮`}
+                              </div>
+                            )}
+                          </div>
                         </div>
                         <div className="text-right flex-shrink-0">
                           <div style={{ fontFamily: FD, fontWeight: 700, color: T.highlight }} className="text-base tabular-nums">
