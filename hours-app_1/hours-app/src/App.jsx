@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.11.29-team-roster";
+const BUILD_VERSION = "v2026.11.29-team-roster2";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -4397,6 +4397,15 @@ function EmployeeDashboard({ profile }) {
 function TeamView({ employees, sessions, activeSessions, sites = [], employeeSites = [], leaves = [], departments = [], geoBusyId, feedback, onEdit, onDelete, onToggleActive, onResetPassword, onClockIn, onClockOut, onAdd, onViewPhoto }) {
   const [groupBy, setGroupBy] = useState("department"); // department | role | none
   const [filterRole, setFilterRole] = useState("all"); // all | employee | operator | driver
+  // ── 2026-11-29: Ээлжийн самбар загвар — амьд зурвас + хэлтэс бүрийн нягт мөрүүд, үйлдлүүд ⋯ цэсэнд
+  const [menuFor, setMenuFor] = useState(null);
+  useEffect(() => {
+    if (!menuFor) return;
+    const close = (e) => { if (!e.target.closest?.("[data-team-menu]")) setMenuFor(null); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [menuFor]);
+
 
   // Filter by role
   const filtered = filterRole === "all" ? employees : employees.filter((e) => e.role === filterRole);
@@ -4452,14 +4461,6 @@ function TeamView({ employees, sessions, activeSessions, sites = [], employeeSit
     );
   }
 
-  // ── 2026-11-29: Ээлжийн самбар загвар — амьд зурвас + хэлтэс бүрийн нягт мөрүүд, үйлдлүүд ⋯ цэсэнд
-  const [menuFor, setMenuFor] = useState(null);
-  useEffect(() => {
-    if (!menuFor) return;
-    const close = (e) => { if (!e.target.closest?.("[data-team-menu]")) setMenuFor(null); };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [menuFor]);
 
   const ROLE_LABEL = { admin: "Админ", manager: "Ахлагч", employee: "Ажилтан", operator: "Оператор", driver: "Delivery", marketing: "Маркетинг", merchant: "Merchant" };
   const initials = (n) => String(n || "").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "•";
