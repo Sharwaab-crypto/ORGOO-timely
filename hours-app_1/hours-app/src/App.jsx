@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.11.29-sidebar-glass";
+const BUILD_VERSION = "v2026.11.29-team-menu-fix";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -4633,13 +4633,13 @@ function TeamView({ employees, sessions, activeSessions, sites = [], employeeSit
                         </button>
                       </div>
                       <div data-team-menu className="relative">
-                        <button onClick={(e) => { if (menuOpen) { setMenuFor(null); return; } const rc = e.currentTarget.getBoundingClientRect(); const below = window.innerHeight - rc.bottom > 260; setMenuFor({ id: emp.id, top: below ? rc.bottom + 4 : null, bottom: below ? null : window.innerHeight - rc.top + 4, right: Math.max(8, window.innerWidth - rc.right) }); }}
+                        <button onClick={(e) => { if (menuOpen) { setMenuFor(null); return; } const rc = e.currentTarget.getBoundingClientRect(); const below = window.innerHeight - rc.bottom > 260; setMenuFor({ id: emp.id, top: below ? rc.bottom + 4 : null, bottom: below ? null : window.innerHeight - rc.top + 4, left: Math.max(8, Math.min(rc.right - 200, window.innerWidth - 208)) }); }}
                           className="press-btn rounded-lg flex items-center justify-center" title="Үйлдэл"
                           style={{ width: 30, height: 30, border: `1px solid ${T.borderStrong}`, background: menuOpen ? T.ink : T.surfaceAlt, color: menuOpen ? "#fff" : T.muted }}>
                           <MoreHorizontal size={16} />
                         </button>
                         {menuOpen && createPortal(
-                          <div data-team-menu className="glass-strong rounded-xl p-1.5" style={{ position: "fixed", top: menuFor.top ?? "auto", bottom: menuFor.bottom ?? "auto", right: menuFor.right, width: 200, zIndex: 9999, boxShadow: T.cardShadowHover, background: "rgba(255,255,255,0.96)" }}>
+                          <div data-team-menu className="glass-strong rounded-xl p-1.5" style={{ position: "fixed", top: menuFor.top ?? "auto", bottom: menuFor.bottom ?? "auto", left: menuFor.left, width: 200, zIndex: 9999, boxShadow: T.cardShadowHover, background: "rgba(255,255,255,0.96)" }}>
                             {[
                               r.active?.clock_in_photo_url && ["📷", "Clock-in зураг", () => onViewPhoto({ url: r.active.clock_in_photo_url, employee: emp, time: r.active.start_time })],
                               ["📄", "Цалингийн PDF", () => { const now = new Date(); exportSalaryPdf(emp, sessions, leaves, now.getFullYear(), now.getMonth() + 1).catch((e) => alert("PDF алдаа: " + e.message)); }],
