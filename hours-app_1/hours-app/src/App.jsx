@@ -1,12 +1,12 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.11.28-product-location";
+const BUILD_VERSION = "v2026.11.29-team-roster";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import {
-  Plus, Play, Square, Trash2, X, Users, Calendar, MapPin, Edit3,
+  MoreHorizontal, Plus, Play, Square, Trash2, X, Users, Calendar, MapPin, Edit3,
   AlertCircle, CheckCircle2, Loader2, Crosshair, LogOut, Lock, Unlock, KeyRound,
   ClipboardCheck, Clock, Inbox, FileText, Send,
   ShieldCheck, User as UserIcon, Eye, EyeOff,
@@ -4452,233 +4452,209 @@ function TeamView({ employees, sessions, activeSessions, sites = [], employeeSit
     );
   }
 
+  // ── 2026-11-29: Ээлжийн самбар загвар — амьд зурвас + хэлтэс бүрийн нягт мөрүүд, үйлдлүүд ⋯ цэсэнд
+  const [menuFor, setMenuFor] = useState(null);
+  useEffect(() => {
+    if (!menuFor) return;
+    const close = (e) => { if (!e.target.closest?.("[data-team-menu]")) setMenuFor(null); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [menuFor]);
+
+  const ROLE_LABEL = { admin: "Админ", manager: "Ахлагч", employee: "Ажилтан", operator: "Оператор", driver: "Delivery", marketing: "Маркетинг", merchant: "Merchant" };
+  const initials = (n) => String(n || "").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "•";
+  const liveList = employees
+    .filter((e) => activeSessions[e.id])
+    .map((e) => ({ e, a: activeSessions[e.id], ms: capSessionEnd(e, Date.now()) - new Date(activeSessions[e.id].start_time).getTime() }))
+    .sort((x, y) => y.ms - x.ms);
+  const siteName = (id) => sites.find((s) => s.id === id)?.name;
+  const rowInfo = (emp) => {
+    const active = activeSessions[emp.id];
+    const isActive = !!active;
+    const liveMs = isActive ? capSessionEnd(emp, Date.now()) - new Date(active.start_time).getTime() : 0;
+    const empSessions = sessions.filter((s) => s.employee_id === emp.id);
+    const todayMs = empSessions.filter((s) => new Date(s.start_time).getTime() >= startOfDay())
+      .reduce((a, s) => a + (new Date(s.end_time).getTime() - new Date(s.start_time).getTime()), 0) + (isActive ? Math.max(0, liveMs) : 0);
+    const sched = checkSchedule(emp);
+    const myAssignedSites = employeeSites.filter((es) => es.employee_id === emp.id).map((es) => sites.find((s) => s.id === es.site_id)).filter(Boolean);
+    const noSite = !(myAssignedSites.length > 0 || hasSite(emp));
+    const locked = emp.is_active === false;
+    const cantClock = !isActive && (noSite || !sched.ok);
+    const activeSite = isActive && active.site_id ? siteName(active.site_id) : null;
+    const bar = locked ? T.err : isActive ? T.highlight : (noSite || !sched.ok) ? T.warn : "#c8dcd9";
+    return { active, isActive, liveMs, todayMs, sched, myAssignedSites, noSite, locked, cantClock, activeSite, bar };
+  };
+
+  const Pill = ({ on, onClick, children, dark }) => (
+    <button onClick={onClick} className="press-btn rounded-full text-xs flex items-center gap-1.5"
+      style={{ padding: "6px 11px", background: on ? (dark ? T.ink : T.highlight) : T.surfaceAlt, color: on ? "#fff" : T.ink, border: `1px solid ${on ? "transparent" : T.borderStrong}`, fontFamily: FS, fontWeight: 500 }}>
+      {children}
+    </button>
+  );
+
   return (
     <div className="space-y-3">
-      {/* Filter & Group toolbar */}
-      <div className="glass rounded-2xl p-3 space-y-2">
-        {/* Role filter */}
-        <div className="flex items-center gap-2 flex-wrap">
-          <span style={{ color: T.muted, fontFamily: FM }} className="text-[10px] uppercase tracking-wider">Эрх:</span>
-          {[
-            { id: "all", label: "Бүгд", icon: "👥", count: employees.length },
-            { id: "employee", label: "Ажилтан", icon: "👤", count: employees.filter((e) => e.role === "employee").length },
-            { id: "manager", label: "Ахлагч", icon: "⭐", count: employees.filter((e) => e.role === "manager").length },
-            { id: "operator", label: "Оператор", icon: "🎧", count: employees.filter((e) => e.role === "operator").length },
-            { id: "driver", label: "Delivery", icon: "🚚", count: employees.filter((e) => e.role === "driver").length },
-            { id: "marketing", label: "Маркетинг", icon: "📢", count: employees.filter((e) => e.role === "marketing").length },
-            { id: "merchant", label: "Merchant", icon: "🏪", count: employees.filter((e) => e.role === "merchant").length },
-          ].map((f) => (
-            <button key={f.id} onClick={() => setFilterRole(f.id)}
-              className="press-btn px-3 py-1.5 rounded-full text-xs flex items-center gap-1"
-              style={{
-                background: filterRole === f.id ? T.highlight : T.surfaceAlt,
-                color: filterRole === f.id ? "white" : T.ink,
-                fontFamily: FS, fontWeight: 600,
-              }}>
-              <span>{f.icon}</span>
-              <span>{f.label}</span>
-              <span style={{
-                background: filterRole === f.id ? "rgba(255,255,255,0.2)" : T.surface,
-                color: filterRole === f.id ? "white" : T.muted,
-              }} className="text-[9px] px-1.5 rounded-full">{f.count}</span>
-            </button>
-          ))}
+      {/* Амьд зурвас — одоо ажиллаж байгаа хүмүүс */}
+      <section className="glass rounded-2xl relative overflow-hidden" style={{ padding: "14px 16px" }}>
+        <div className="absolute left-0 top-0 bottom-0" style={{ width: 4, background: liveList.length ? T.highlight : "#c8dcd9" }} />
+        <div className="flex items-baseline gap-2 mb-2.5">
+          <span style={{ fontFamily: FS, fontWeight: 600, color: T.ink }} className="text-sm">Одоо ажиллаж байна</span>
+          <span style={{ color: T.muted, fontFamily: FM }} className="text-xs">{liveList.length ? `${liveList.length} хүн` : "одоогоор хэн ч байхгүй"}</span>
         </div>
+        {liveList.length > 0 && (
+          <div className="flex gap-2 flex-wrap">
+            {liveList.map(({ e, a, ms }) => (
+              <div key={e.id} className="flex items-center gap-2 rounded-full" style={{ padding: "5px 12px 5px 8px", background: "rgba(14,156,142,0.10)", border: "1px solid rgba(14,156,142,0.25)" }}>
+                <span className="w-2 h-2 rounded-full pulse-dot" style={{ background: T.ok, boxShadow: "0 0 0 4px rgba(16,185,129,0.18)" }} />
+                <span style={{ fontFamily: FS, fontWeight: 500, color: T.ink }} className="text-[13px]">{e.name}</span>
+                <span style={{ fontFamily: FM, fontWeight: 600, color: "#0a645c" }} className="text-[13px] tabular-nums">{fmtClock(ms)}</span>
+                {a.site_id && siteName(a.site_id) && <span style={{ color: T.muted, fontFamily: FS }} className="text-[11px]">{siteName(a.site_id)}</span>}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
-        {/* Group by */}
-        <div className="flex items-center gap-2 flex-wrap">
-          <span style={{ color: T.muted, fontFamily: FM }} className="text-[10px] uppercase tracking-wider">Бүлэглэх:</span>
-          {[
-            { id: "department", label: "🏢 Хэлтсээр" },
-            { id: "role", label: "👥 Эрхээр" },
-            { id: "none", label: "📋 Бүгдийг" },
-          ].map((g) => (
-            <button key={g.id} onClick={() => setGroupBy(g.id)}
-              className="press-btn px-2.5 py-1 rounded-full text-[10px]"
-              style={{
-                background: groupBy === g.id ? T.ink : T.surfaceAlt,
-                color: groupBy === g.id ? T.surface : T.ink,
-                fontFamily: FS, fontWeight: 600,
-              }}>
-              {g.label}
-            </button>
+      {/* Шүүлт + бүлэглэх */}
+      <div className="flex items-center gap-1.5 flex-wrap">
+        {[
+          { id: "all", label: "Бүгд", count: employees.length },
+          { id: "employee", label: "Ажилтан" }, { id: "manager", label: "Ахлагч" }, { id: "operator", label: "Оператор" },
+          { id: "driver", label: "Delivery" }, { id: "marketing", label: "Маркетинг" }, { id: "merchant", label: "Merchant" },
+        ].map((f) => {
+          const count = f.count ?? employees.filter((e) => e.role === f.id).length;
+          if (f.id !== "all" && count === 0) return null;
+          const on = filterRole === f.id;
+          return (
+            <Pill key={f.id} on={on} onClick={() => setFilterRole(f.id)}>
+              {f.label}<b style={{ fontWeight: 600, color: on ? "rgba(255,255,255,0.8)" : T.muted }}>{count}</b>
+            </Pill>
+          );
+        })}
+        <div className="flex-1" />
+        <div className="flex rounded-xl overflow-hidden" style={{ border: `1px solid ${T.borderStrong}` }}>
+          {[["department", "Хэлтсээр"], ["role", "Эрхээр"], ["none", "Бүгдийг"]].map(([id, lbl]) => (
+            <button key={id} onClick={() => setGroupBy(id)} className="press-btn text-xs" style={{ padding: "6px 11px", background: groupBy === id ? T.ink : T.surfaceAlt, color: groupBy === id ? "#fff" : T.ink, fontFamily: FS, fontWeight: 500 }}>{lbl}</button>
           ))}
         </div>
       </div>
 
-      {/* Groups */}
       {grouped.length === 0 ? (
         <div style={{ borderColor: T.border }} className="border-2 border-dashed rounded-2xl py-12 text-center">
           <div className="text-4xl mb-2">🔍</div>
           <div style={{ color: T.muted, fontFamily: FS }} className="text-sm">Олдсонгүй</div>
         </div>
-      ) : (
-        grouped.map((group) => (
-          <div key={group.key} className="space-y-2">
-            <div className="flex items-center gap-2 px-1">
-              <span className="text-base">{group.icon}</span>
-              <h3 style={{ fontFamily: FS, fontWeight: 700, color: T.ink }} className="text-sm">
-                {group.label}
-              </h3>
-              <span style={{ background: T.highlightSoft, color: T.highlight, fontFamily: FD, fontWeight: 700 }}
-                className="text-[10px] px-2 py-0.5 rounded-full">
-                {group.items.length}
-              </span>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {group.items.map((emp) => {
-        const active = activeSessions[emp.id];
-        const isActive = !!active;
-        const liveMs = isActive ? capSessionEnd(emp, Date.now()) - new Date(active.start_time).getTime() : 0;
-        const fb = feedback?.empId === emp.id ? feedback : null;
-        const busy = geoBusyId === emp.id;
-        const empSessions = sessions.filter((s) => s.employee_id === emp.id);
-        const todayMs = empSessions.filter((s) => new Date(s.start_time).getTime() >= startOfDay())
-          .reduce((a, s) => a + (new Date(s.end_time).getTime() - new Date(s.start_time).getTime()), 0)
-          + (isActive ? Math.max(0, liveMs) : 0);
-        const sched = checkSchedule(emp);
-        const myAssignedSites = employeeSites.filter(es => es.employee_id === emp.id).map(es => sites.find(s => s.id === es.site_id)).filter(Boolean);
-        const hasAnySite = myAssignedSites.length > 0 || hasSite(emp);
-        const noSite = !hasAnySite;
-        const cantClock = !isActive && (noSite || !sched.ok);
-        const activeSite = isActive && active.site_id ? sites.find(s => s.id === active.site_id) : null;
-
+      ) : grouped.map((group) => {
+        const liveN = group.items.filter((e) => activeSessions[e.id]).length;
         return (
-          <article key={emp.id}
-            className={`${isActive ? "glass-strong pulse-halo" : "glass lift"} rounded-3xl p-5 slide-up`}>
-            <div className="flex items-start justify-between mb-4">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 mb-1.5">
-                  <span style={{
-                    background: isActive ? T.ok : T.mutedSoft,
-                    boxShadow: isActive ? `0 0 0 4px rgba(16, 185, 129, 0.2)` : "none",
-                  }}
-                        className={`inline-block w-1.5 h-1.5 rounded-full ${isActive ? "pulse-dot" : ""}`} />
-                  <span style={{ fontFamily: FM, color: isActive ? T.ok : T.muted }}
-                        className="text-[9px] uppercase tracking-[0.25em] font-medium">
-                    {isActive ? "Ажиллаж байна" : "Цагтай биш"}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <h3 style={{ fontFamily: FD, fontWeight: 500, letterSpacing: "-0.02em" }} className="text-xl truncate">{emp.name}</h3>
-                  {emp.role === "operator" && (
-                    <span style={{ background: "rgba(147,51,234,0.1)", color: "#9333ea", fontFamily: FS, fontWeight: 600 }}
-                      className="text-[9px] px-1.5 py-0.5 rounded-full uppercase tracking-wider">
-                      🎧 Оператор
-                    </span>
-                  )}
-                  {emp.role === "driver" && (
-                    <span style={{ background: "rgba(14,165,233,0.1)", color: "#0ea5e9", fontFamily: FS, fontWeight: 600 }}
-                      className="text-[9px] px-1.5 py-0.5 rounded-full uppercase tracking-wider">
-                      🚚 Delivery
-                    </span>
-                  )}
-                  {emp.role === "merchant" && (
-                    <span style={{ background: "rgba(245,158,11,0.1)", color: "#d97706", fontFamily: FS, fontWeight: 600 }}
-                      className="text-[9px] px-1.5 py-0.5 rounded-full uppercase tracking-wider">
-                      🏪 Merchant
-                      {emp.fb_page_ids && emp.fb_page_ids.length > 0 && (
-                        <span style={{ marginLeft: 4 }}>({emp.fb_page_ids.length})</span>
-                      )}
-                    </span>
-                  )}
-                </div>
-                <p style={{ color: T.muted }} className="text-xs mt-0.5 truncate">{emp.job_title}</p>
-              </div>
-              <div className="flex gap-1 -mr-1.5 -mt-1.5">
-                {activeSessions[emp.id]?.clock_in_photo_url && (
-                  <button onClick={() => onViewPhoto({
-                    url: activeSessions[emp.id].clock_in_photo_url,
-                    employee: emp,
-                    time: activeSessions[emp.id].start_time,
-                  })} style={{ color: T.ok }} className="p-1.5 rounded-lg hover:bg-black/5" title="Clock-in зураг">
-                    <Camera size={14} />
-                  </button>
-                )}
-                <button onClick={() => {
-                  const now = new Date();
-                  exportSalaryPdf(emp, sessions, leaves, now.getFullYear(), now.getMonth() + 1)
-                    .catch(e => alert("PDF алдаа: " + e.message));
-                }} style={{ color: T.highlight }} className="p-1.5 rounded-lg hover:bg-black/5" title="Цалингийн PDF">
-                  <FileText size={14} />
-                </button>
-                <button onClick={() => onEdit(emp)} style={{ color: T.muted }} className="p-1.5 rounded-lg hover:bg-black/5"><Edit3 size={14} /></button>
-                <button onClick={() => onToggleActive(emp)}
-                  style={{ color: emp.is_active === false ? T.ok : "#f59e0b" }}
-                  className="p-1.5 rounded-lg hover:bg-black/5"
-                  title={emp.is_active === false ? "Эрх сэргээх (нэвтрэх боломжтой болгох)" : "Эрх хаах (нэвтрэхгүй болгох)"}>
-                  {emp.is_active === false ? <Lock size={14} /> : <Unlock size={14} />}
-                </button>
-                <button onClick={() => onResetPassword(emp)} style={{ color: T.highlight }} className="p-1.5 rounded-lg hover:bg-black/5" title="Нууц үг солих">
-                  <KeyRound size={14} />
-                </button>
-                <button onClick={() => onDelete(emp.id)} style={{ color: T.err }} className="p-1.5 rounded-lg hover:bg-red-500/10" title="Ажилтан устгах"><Trash2 size={15} /></button>
-              </div>
-            </div>
-
-            <div className="text-[10px] flex flex-wrap gap-x-3 gap-y-1 mb-4" style={{ fontFamily: FM, color: T.muted }}>
-              <span className="flex items-center gap-1" style={noSite ? { color: T.err } : {}}>
-                <MapPin size={10} />
-                {noSite ? "байргүй"
-                  : myAssignedSites.length > 0 ? `${myAssignedSites.length} байр`
-                  : `${emp.site_radius}m`}
+          <div key={group.key} style={{ marginTop: 18 }}>
+            <div className="flex items-center gap-2.5 mb-2" style={{ padding: "0 2px" }}>
+              <h3 style={{ fontFamily: FS, fontWeight: 600, color: T.ink }} className="text-sm whitespace-nowrap">{group.label}</h3>
+              <div className="flex-1" style={{ height: 1, background: T.borderStrong }} />
+              <span style={{ color: T.muted, fontFamily: FM }} className="text-xs whitespace-nowrap">
+                {group.items.length} ажилтан{liveN > 0 && <> · <b style={{ color: "#0a645c", fontWeight: 600 }}>{liveN} ажиллаж байна</b></>}
               </span>
-              <span className="flex items-center gap-1">
-                <Clock size={10} />
-                {emp.schedule_days?.length ? `${emp.schedule_start}–${emp.schedule_end}` : "хязгааргүй"}
-              </span>
-              {emp.email && (
-                <span className="flex items-center gap-1 min-w-0" title={emp.email + " (дарж хуулна)"}
-                  onClick={() => { try { navigator.clipboard.writeText(emp.email); } catch {} }}
-                  style={{ cursor: "copy" }}>
-                  ✉️ <span className="truncate" style={{ maxWidth: 170 }}>{emp.email}</span>
-                </span>
-              )}
-              {activeSite && (
-                <span style={{ color: T.highlight }} className="flex items-center gap-1">
-                  · {activeSite.name}
-                </span>
-              )}
             </div>
-
-            <div className="rounded-xl px-4 py-3 mb-4" style={{ background: T.surfaceAlt }}>
-              <div style={{ fontFamily: FM, color: T.muted }} className="text-[9px] uppercase tracking-[0.25em] mb-1">
-                {isActive ? "Одоо ажиллаж байна" : "Өнөөдөр"}
-              </div>
-              <div style={{ fontFamily: FM, fontWeight: 500, color: isActive ? T.highlight : T.ink }} className="text-3xl tabular-nums">
-                {isActive ? fmtClock(liveMs) : `${fmtHours(todayMs)}`}
-                {!isActive && <span style={{ fontSize: "0.45em", color: T.muted, marginLeft: 6 }}>цаг</span>}
-              </div>
-            </div>
-
-            {fb && <div className="mb-3"><FeedbackBox type={fb.type}>{fb.msg}</FeedbackBox></div>}
-
-            <button onClick={() => isActive ? onClockOut(emp) : onClockIn(emp)}
-              disabled={busy || cantClock}
-              style={{ background: busy ? T.muted : isActive ? T.ink : cantClock ? T.muted : T.highlight,
-                       color: T.surface, fontFamily: FS,
-                       cursor: cantClock ? "not-allowed" : "pointer", opacity: cantClock ? 0.5 : 1 }}
-              className="w-full py-3 rounded-xl text-xs font-medium flex items-center justify-center gap-2 hover:opacity-90">
-              {busy ? <><Loader2 size={12} className="animate-spin" /> Шалгаж байна…</>
-                : isActive ? <><Square size={11} fill="currentColor" /> Буулгах</>
-                : noSite ? <>Байр тогтоох</>
-                : !sched.ok ? <>Цагийн гадуур</>
-                : <><Play size={11} fill="currentColor" /> Бүртгүүлэх</>}
-            </button>
-          </article>
-        );
-      })}
+            <div className="glass rounded-2xl overflow-visible">
+              {group.items.map((emp, idx) => {
+                const r = rowInfo(emp);
+                const fb = feedback?.empId === emp.id ? feedback : null;
+                const busy = geoBusyId === emp.id;
+                const menuOpen = menuFor === emp.id;
+                return (
+                  <div key={emp.id} className="relative" style={{ borderTop: idx ? `1px solid rgba(14,156,142,0.10)` : "none" }}>
+                    <div className="grid items-center gap-x-3 gap-y-1.5 team-row" style={{ gridTemplateColumns: "4px minmax(0,1.4fr) minmax(0,1.6fr) 110px 128px 34px", padding: "10px 12px 10px 0" }}>
+                      <div className="self-stretch" style={{ background: r.bar, borderRadius: "0 3px 3px 0", minHeight: 44 }} />
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="rounded-xl flex items-center justify-center flex-shrink-0" style={{ width: 34, height: 34, background: "rgba(14,156,142,0.12)", color: "#0a645c", fontFamily: FS, fontWeight: 600, fontSize: 12, opacity: r.locked ? 0.5 : 1 }}>{initials(emp.name)}</div>
+                        <div className="min-w-0">
+                          <div style={{ fontFamily: FS, fontWeight: 600, color: r.locked ? T.mutedSoft : T.ink, letterSpacing: "-0.01em" }} className="text-sm truncate">{emp.name}</div>
+                          <div style={{ color: T.muted, fontFamily: FS }} className="text-[11px] truncate">
+                            {ROLE_LABEL[emp.role] || emp.role}{emp.job_title ? ` · ${emp.job_title}` : ""}{emp.role === "merchant" && emp.fb_page_ids?.length ? ` · ${emp.fb_page_ids.length} page` : ""}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex gap-x-3 gap-y-0.5 flex-wrap text-xs team-meta" style={{ color: T.muted, fontFamily: FS }}>
+                        {r.locked ? <span style={{ color: T.err }}>эрх хаалттай</span> : (
+                          <>
+                            <span>{emp.schedule_days?.length ? `${emp.schedule_start}–${emp.schedule_end}` : "хязгааргүй"}</span>
+                            {r.noSite ? <span style={{ color: "#d97706" }}>байргүй</span> : r.myAssignedSites.length > 0 ? <span>{r.myAssignedSites.length === 1 ? r.myAssignedSites[0].name : `${r.myAssignedSites.length} байр`}</span> : <span>{emp.site_radius}м</span>}
+                            {!r.isActive && !r.sched.ok && !r.noSite && <span style={{ color: "#d97706" }}>цагийн гадуур</span>}
+                            {emp.email && <span className="truncate hidden lg:inline" style={{ maxWidth: 200, cursor: "copy" }} title={emp.email + " (дарж хуулна)"} onClick={() => { try { navigator.clipboard.writeText(emp.email); } catch {} }}>{emp.email}</span>}
+                          </>
+                        )}
+                      </div>
+                      <div className="text-right tabular-nums team-time" style={{ borderLeft: r.isActive ? `3px solid ${T.highlight}` : "none", paddingLeft: r.isActive ? 10 : 0 }}>
+                        {r.locked ? (
+                          <div style={{ color: T.mutedSoft, fontFamily: FM, fontWeight: 600 }} className="text-lg">—</div>
+                        ) : r.isActive ? (
+                          <>
+                            <div style={{ color: T.highlight, fontFamily: FM, fontWeight: 600, letterSpacing: "-0.02em" }} className="text-lg leading-tight">{fmtClock(r.liveMs)}</div>
+                            <div style={{ color: T.muted, fontFamily: FS }} className="text-[10px]">{r.activeSite || "ажиллаж байна"}</div>
+                          </>
+                        ) : (
+                          <>
+                            <div style={{ color: T.ink, fontFamily: FM, fontWeight: 600, letterSpacing: "-0.02em" }} className="text-lg leading-tight">{fmtHours(r.todayMs).replace(/\.?0+$/, "") || "0"}</div>
+                            <div style={{ color: T.muted, fontFamily: FS }} className="text-[10px]">цаг өнөөдөр</div>
+                          </>
+                        )}
+                      </div>
+                      <div className="team-btn">
+                        <button onClick={() => r.isActive ? onClockOut(emp) : onClockIn(emp)} disabled={busy || r.cantClock || r.locked}
+                          className="w-full rounded-xl text-xs flex items-center justify-center gap-1.5"
+                          style={{ padding: "9px 0", background: r.locked || r.cantClock ? "rgba(12,42,48,0.08)" : busy ? T.muted : r.isActive ? T.ink : T.highlight, color: r.locked || r.cantClock ? T.mutedSoft : "#fff", fontFamily: FS, fontWeight: 600, cursor: r.cantClock || r.locked ? "not-allowed" : "pointer" }}>
+                          {busy ? <><Loader2 size={12} className="animate-spin" /> Шалгаж…</>
+                            : r.locked ? "Хаалттай"
+                            : r.isActive ? <><Square size={10} fill="currentColor" /> Буулгах</>
+                            : r.noSite ? "Байр тогтоох"
+                            : !r.sched.ok ? "Цагийн гадуур"
+                            : <><Play size={10} fill="currentColor" /> Бүртгүүлэх</>}
+                        </button>
+                      </div>
+                      <div data-team-menu className="relative">
+                        <button onClick={() => setMenuFor(menuOpen ? null : emp.id)} className="press-btn rounded-lg flex items-center justify-center" title="Үйлдэл"
+                          style={{ width: 30, height: 30, border: `1px solid ${T.borderStrong}`, background: menuOpen ? T.ink : T.surfaceAlt, color: menuOpen ? "#fff" : T.muted }}>
+                          <MoreHorizontal size={16} />
+                        </button>
+                        {menuOpen && (
+                          <div className="glass-strong absolute right-0 rounded-xl p-1.5 z-20" style={{ top: 34, width: 200, boxShadow: T.cardShadowHover }}>
+                            {[
+                              r.active?.clock_in_photo_url && ["📷", "Clock-in зураг", () => onViewPhoto({ url: r.active.clock_in_photo_url, employee: emp, time: r.active.start_time })],
+                              ["📄", "Цалингийн PDF", () => { const now = new Date(); exportSalaryPdf(emp, sessions, leaves, now.getFullYear(), now.getMonth() + 1).catch((e) => alert("PDF алдаа: " + e.message)); }],
+                              ["✏️", "Засах", () => onEdit(emp)],
+                              ["🔑", "Нууц үг солих", () => onResetPassword(emp)],
+                              [r.locked ? "🔓" : "🔒", r.locked ? "Эрх сэргээх" : "Эрх хаах", () => onToggleActive(emp)],
+                              ["🗑", "Устгах", () => onDelete(emp.id), true],
+                            ].filter(Boolean).map(([ic, lbl, fn, danger], i) => (
+                              <button key={i} onClick={() => { setMenuFor(null); fn(); }} className="w-full text-left rounded-lg flex items-center gap-2 text-xs hover:bg-black/5"
+                                style={{ padding: "7px 9px", color: danger ? T.err : T.ink, fontFamily: FS, fontWeight: 500 }}>
+                                <span>{ic}</span>{lbl}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    {fb && <div style={{ padding: "0 12px 10px 16px" }}><FeedbackBox type={fb.type}>{fb.msg}</FeedbackBox></div>}
+                  </div>
+                );
+              })}
             </div>
           </div>
-        ))
-      )}
+        );
+      })}
+      <style>{`
+        @media (max-width: 760px) {
+          .team-row { grid-template-columns: 4px minmax(0,1fr) 34px !important; padding-right: 10px !important; }
+          .team-meta { grid-column: 2 / 3; }
+          .team-time { grid-column: 2 / 3; text-align: left !important; border-left: none !important; padding-left: 0 !important; display: flex; align-items: baseline; gap: 6px; }
+          .team-btn { grid-column: 2 / 4; }
+        }
+      `}</style>
     </div>
   );
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-//  LEDGER, APPROVALS, HISTORY views
-// ═══════════════════════════════════════════════════════════════════════════
 function LedgerView({ sessions, employees, sites = [], canEdit = false, onEditSession, onDeleteSession }) {
   const [filterType, setFilterType] = useState("thisMonth"); // thisMonth | lastMonth | custom | all
   const [customStart, setCustomStart] = useState(() => {
