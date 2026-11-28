@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.11.29-team-roster2";
+const BUILD_VERSION = "v2026.11.29-team-roster3";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -4398,12 +4398,15 @@ function TeamView({ employees, sessions, activeSessions, sites = [], employeeSit
   const [groupBy, setGroupBy] = useState("department"); // department | role | none
   const [filterRole, setFilterRole] = useState("all"); // all | employee | operator | driver
   // ── 2026-11-29: Ээлжийн самбар загвар — амьд зурвас + хэлтэс бүрийн нягт мөрүүд, үйлдлүүд ⋯ цэсэнд
-  const [menuFor, setMenuFor] = useState(null);
+  const [menuFor, setMenuFor] = useState(null); // { id, top, right } — portal-аар body-д зурна (картуудын ард орохгүй)
   useEffect(() => {
     if (!menuFor) return;
     const close = (e) => { if (!e.target.closest?.("[data-team-menu]")) setMenuFor(null); };
+    const onScroll = () => setMenuFor(null);
     document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onScroll);
+    return () => { document.removeEventListener("mousedown", close); window.removeEventListener("scroll", onScroll, true); window.removeEventListener("resize", onScroll); };
   }, [menuFor]);
 
 
@@ -4561,7 +4564,7 @@ function TeamView({ employees, sessions, activeSessions, sites = [], employeeSit
                 const r = rowInfo(emp);
                 const fb = feedback?.empId === emp.id ? feedback : null;
                 const busy = geoBusyId === emp.id;
-                const menuOpen = menuFor === emp.id;
+                const menuOpen = menuFor?.id === emp.id;
                 return (
                   <div key={emp.id} className="relative" style={{ borderTop: idx ? `1px solid rgba(14,156,142,0.10)` : "none" }}>
                     <div className="grid items-center gap-x-3 gap-y-1.5 team-row" style={{ gridTemplateColumns: "4px minmax(0,1.4fr) minmax(0,1.6fr) 110px 128px 34px", padding: "10px 12px 10px 0" }}>
@@ -4613,12 +4616,13 @@ function TeamView({ employees, sessions, activeSessions, sites = [], employeeSit
                         </button>
                       </div>
                       <div data-team-menu className="relative">
-                        <button onClick={() => setMenuFor(menuOpen ? null : emp.id)} className="press-btn rounded-lg flex items-center justify-center" title="Үйлдэл"
+                        <button onClick={(e) => { if (menuOpen) { setMenuFor(null); return; } const rc = e.currentTarget.getBoundingClientRect(); const below = window.innerHeight - rc.bottom > 260; setMenuFor({ id: emp.id, top: below ? rc.bottom + 4 : null, bottom: below ? null : window.innerHeight - rc.top + 4, right: Math.max(8, window.innerWidth - rc.right) }); }}
+                          className="press-btn rounded-lg flex items-center justify-center" title="Үйлдэл"
                           style={{ width: 30, height: 30, border: `1px solid ${T.borderStrong}`, background: menuOpen ? T.ink : T.surfaceAlt, color: menuOpen ? "#fff" : T.muted }}>
                           <MoreHorizontal size={16} />
                         </button>
-                        {menuOpen && (
-                          <div className="glass-strong absolute right-0 rounded-xl p-1.5 z-20" style={{ top: 34, width: 200, boxShadow: T.cardShadowHover }}>
+                        {menuOpen && createPortal(
+                          <div data-team-menu className="glass-strong rounded-xl p-1.5" style={{ position: "fixed", top: menuFor.top ?? "auto", bottom: menuFor.bottom ?? "auto", right: menuFor.right, width: 200, zIndex: 9999, boxShadow: T.cardShadowHover, background: "rgba(255,255,255,0.96)" }}>
                             {[
                               r.active?.clock_in_photo_url && ["📷", "Clock-in зураг", () => onViewPhoto({ url: r.active.clock_in_photo_url, employee: emp, time: r.active.start_time })],
                               ["📄", "Цалингийн PDF", () => { const now = new Date(); exportSalaryPdf(emp, sessions, leaves, now.getFullYear(), now.getMonth() + 1).catch((e) => alert("PDF алдаа: " + e.message)); }],
@@ -4632,8 +4636,7 @@ function TeamView({ employees, sessions, activeSessions, sites = [], employeeSit
                                 <span>{ic}</span>{lbl}
                               </button>
                             ))}
-                          </div>
-                        )}
+                          </div>, document.body)}
                       </div>
                     </div>
                     {fb && <div style={{ padding: "0 12px 10px 16px" }}><FeedbackBox type={fb.type}>{fb.msg}</FeedbackBox></div>}
