@@ -1,12 +1,12 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.11.29-kpi-dash2";
+const BUILD_VERSION = "v2026.11.29-kpi-tasks";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import {
-  MoreHorizontal, Plus, Play, Square, Trash2, X, Users, Calendar, MapPin, Edit3,
+  MoreHorizontal, Plus, Play, Square, Trash2, X, Check, Users, Calendar, MapPin, Edit3,
   AlertCircle, CheckCircle2, Loader2, Crosshair, LogOut, Lock, Unlock, KeyRound,
   ClipboardCheck, Clock, Inbox, FileText, Send,
   ShieldCheck, User as UserIcon, Eye, EyeOff,
@@ -48582,6 +48582,86 @@ function AdminKpiCard({ kpi, total, entriesCount, trend7d, trendMonth, chartPoin
   );
 }
 
+// ✅ Хэлтсийн хийх ажлын жагсаалт — Дашборд → График (5 д/х, 5 сар) горимд том KPI-н доор
+function DeptTaskList({ deptId, canEdit, currentUserId }) {
+  const [tasks, setTasks] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [showDone, setShowDone] = useState(false);
+  const [title, setTitle] = useState("");
+  const [assignee, setAssignee] = useState("");
+  const [due, setDue] = useState("");
+  const [adding, setAdding] = useState(false);
+  const load = async () => {
+    const { data } = await supabase.from("kpi_dept_tasks").select("*").eq("department_id", deptId).order("done").order("due_date", { ascending: true, nullsFirst: false }).order("created_at");
+    setTasks(data || []); setLoading(false);
+  };
+  useEffect(() => { load(); }, [deptId]);
+  const add = async () => {
+    const t = title.trim(); if (!t || adding) return;
+    setAdding(true);
+    const { error } = await supabase.from("kpi_dept_tasks").insert({ department_id: deptId, title: t, assignee: assignee.trim() || null, due_date: due || null, created_by: currentUserId || null });
+    setAdding(false);
+    if (error) { alert("Таск нэмэхэд алдаа: " + error.message); return; }
+    setTitle(""); setAssignee(""); setDue(""); load();
+  };
+  const toggle = async (tk) => {
+    setTasks((p) => p.map((x) => x.id === tk.id ? { ...x, done: !tk.done } : x));
+    await supabase.from("kpi_dept_tasks").update({ done: !tk.done, done_at: !tk.done ? new Date().toISOString() : null }).eq("id", tk.id);
+    load();
+  };
+  const remove = async (tk) => {
+    if (!window.confirm(`"${tk.title}" таскийг устгах уу?`)) return;
+    await supabase.from("kpi_dept_tasks").delete().eq("id", tk.id); load();
+  };
+  const today = new Date().toISOString().slice(0, 10);
+  const open = tasks.filter((t) => !t.done), done = tasks.filter((t) => t.done);
+  const fmtD = (d) => d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : "";
+  const Row = ({ tk }) => {
+    const late = !tk.done && tk.due_date && tk.due_date < today;
+    return (
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: "6px 0", borderTop: "1px solid rgba(14,156,142,.12)" }}>
+        <button type="button" disabled={!canEdit} onClick={() => toggle(tk)} title={tk.done ? "Буцаах" : "Дууссан"}
+          style={{ width: 18, height: 18, borderRadius: 5, flexShrink: 0, marginTop: 1, border: `1.5px solid ${tk.done ? "#0E9C8E" : "rgba(12,42,48,.3)"}`, background: tk.done ? "#0E9C8E" : "transparent", color: "#fff", cursor: canEdit ? "pointer" : "default", display: "grid", placeItems: "center", padding: 0 }}>
+          {tk.done && <Check size={12} strokeWidth={3} />}
+        </button>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div style={{ fontSize: 13, color: tk.done ? MC.n300 : MC.text, textDecoration: tk.done ? "line-through" : "none", lineHeight: 1.3, overflowWrap: "anywhere" }}>{tk.title}</div>
+          {(tk.assignee || tk.due_date) && (
+            <div style={{ fontSize: 11, color: late ? "#d94b3b" : MC.n300, marginTop: 1 }}>
+              {tk.assignee}{tk.assignee && tk.due_date ? " · " : ""}{tk.due_date && (late ? `хоцорсон ${fmtD(tk.due_date)}` : fmtD(tk.due_date))}
+            </div>
+          )}
+        </div>
+        {canEdit && <button type="button" onClick={() => remove(tk)} title="Устгах" style={{ color: MC.n300, background: "transparent", border: "none", cursor: "pointer", padding: 0, lineHeight: 1 }}><X size={13} /></button>}
+      </div>
+    );
+  };
+  return (
+    <div style={{ marginTop: 16 }}>
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
+        <div style={{ fontSize: 13, fontWeight: 600, color: MC.text }}>Хийх ажил <span style={{ color: MC.n300, fontWeight: 500 }}>{open.length}</span></div>
+        {done.length > 0 && <button type="button" onClick={() => setShowDone((v) => !v)} style={{ fontSize: 11, color: MC.a200, background: "transparent", border: "none", cursor: "pointer", fontFamily: FS, padding: 0 }}>{showDone ? "Дууссаныг нуух" : `Дууссан ${done.length}`}</button>}
+      </div>
+      <div style={{ marginTop: 4 }}>
+        {loading ? <div style={{ fontSize: 12, color: MC.n300, padding: "6px 0" }}>Уншиж байна…</div>
+          : open.length === 0 && !showDone ? <div style={{ fontSize: 12, color: MC.n300, padding: "6px 0" }}>{canEdit ? "Таск нэмээгүй байна" : "Хийх ажил байхгүй"}</div>
+          : open.map((tk) => <Row key={tk.id} tk={tk} />)}
+        {showDone && done.map((tk) => <Row key={tk.id} tk={tk} />)}
+      </div>
+      {canEdit && (
+        <div style={{ marginTop: 8, display: "grid", gap: 6 }}>
+          <input value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") add(); }} placeholder="Шинэ таск…" className="md-date" style={{ fontFamily: FS, height: 32, width: "100%", boxSizing: "border-box" }} />
+          <div style={{ display: "flex", gap: 6 }}>
+            <input value={assignee} onChange={(e) => setAssignee(e.target.value)} placeholder="Хариуцагч" className="md-date" style={{ fontFamily: FS, height: 30, flex: 1, minWidth: 0, fontSize: 12 }} />
+            <input type="date" value={due} onChange={(e) => setDue(e.target.value)} className="md-date" style={{ fontFamily: FS, height: 30, width: 128, fontSize: 12 }} />
+            <button type="button" onClick={add} disabled={!title.trim() || adding} className="md-btn" style={{ fontFamily: FS, height: 30, padding: "0 10px", opacity: title.trim() ? 1 : .5 }}><Plus size={14} /></button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function KPIDashboardView({ departments, kpiDefs, kpiEntries, isAdmin, currentUserId, onAddKpi, onEditKpi, onDeleteKpi, onOpenInputForm }) {
   const [period, setPeriod] = useState("month"); // day | week | month | year | custom
   const [selectedDept, setSelectedDept] = useState("all");
@@ -48995,6 +49075,9 @@ function KPIDashboardView({ departments, kpiDefs, kpiEntries, isAdmin, currentUs
                     {canEnter && <button type="button" onClick={() => onOpenInputForm(dept.id)} className="md-btn" style={{ fontFamily: FS }}><Plus size={14} /> Тоо оруулах</button>}
                     <button type="button" onClick={() => setViewMode(viewMode === "charts" ? "cards" : "charts")} className="md-btn" style={{ fontFamily: FS, background: "transparent", color: MC.text, border: `1px solid ${MC.divider}` }}>{viewMode === "charts" ? "Карт" : "График"}</button>
                   </div>
+                  {viewMode === "charts" && (chartGroupBy === "week" || chartGroupBy === "month") && (
+                    <DeptTaskList deptId={dept.id} canEdit={canEnter} currentUserId={currentUserId} />
+                  )}
                 </div>
 
                 {/* Баруун: бусад KPI карт эсвэл график */}
