@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.11.29-team-roster3";
+const BUILD_VERSION = "v2026.11.29-kpi-dash";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -48693,6 +48693,135 @@ function KPIDashboardView({ departments, kpiDefs, kpiEntries, isAdmin, currentUs
     return dept?.manager_id === currentUserId;
   };
 
+  // 📐 Нэг KPI-н тооцоо (нийт, тренд, sparkline, зорилт) — карт ба тойрог зурвас хоёулаа үүнийг ашиглана
+  const computeKpiStat = (kpi, kpiIdx) => {
+    let total = 0;
+    let entries = [];
+
+    // Calculated KPI: формулаар тооцоолох
+    if (kpi.kpi_type === "calculated" && kpi.formula?.numerator_id && kpi.formula?.denominator_id) {
+      const numEntries = filteredEntries.filter(e => e.kpi_id === kpi.formula.numerator_id);
+      const denEntries = filteredEntries.filter(e => e.kpi_id === kpi.formula.denominator_id);
+      const numSum = numEntries.reduce((s, e) => s + Number(e.value), 0);
+      const denSum = denEntries.reduce((s, e) => s + Number(e.value), 0);
+      const op = kpi.formula.operator;
+      if (op === "divide") {
+        total = denSum === 0 ? 0 : numSum / denSum;
+      } else if (op === "multiply") {
+        total = numSum * denSum;
+      } else if (op === "add") {
+        total = numSum + denSum;
+      } else if (op === "subtract") {
+        total = numSum - denSum;
+      }
+    } else if (kpi.kpi_type === "copy" && kpi.formula?.source_id) {
+      // 📋 Copy KPI — source-ийн утгыг хуулна
+      const srcEntries = filteredEntries.filter(e => e.kpi_id === kpi.formula.source_id);
+      total = srcEntries.reduce((s, e) => s + Number(e.value), 0);
+      entries = srcEntries; // түүх ч мөн хуулагдана
+    } else {
+      entries = filteredEntries.filter(e => e.kpi_id === kpi.id);
+      total = entries.reduce((sum, e) => sum + Number(e.value), 0);
+    }
+
+    // 📊 Computed trends — 7 хоног vs өмнөх 7 хоног + Сар vs өмнөх сар
+    // Anchor date нь сонгосон period-ийн төгсгөл (өнөөдөр/өчигдөр/сонгосон огноо)
+    const fmtDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const anchorDate = new Date(periodRange.end);
+
+    // Helper: тухайн KPI-н нийт дүн (date range дотор)
+    const computeRangeTotal = (startISO, endISO) => {
+      if (kpi.kpi_type === "calculated" && kpi.formula?.numerator_id && kpi.formula?.denominator_id) {
+        const n = kpiEntries
+          .filter(e => e.kpi_id === kpi.formula.numerator_id && e.entry_date >= startISO && e.entry_date <= endISO)
+          .reduce((s, e) => s + Number(e.value), 0);
+        const d = kpiEntries
+          .filter(e => e.kpi_id === kpi.formula.denominator_id && e.entry_date >= startISO && e.entry_date <= endISO)
+          .reduce((s, e) => s + Number(e.value), 0);
+        const op = kpi.formula.operator;
+        if (op === "divide") return d === 0 ? 0 : n / d;
+        if (op === "multiply") return n * d;
+        if (op === "add") return n + d;
+        if (op === "subtract") return n - d;
+        return 0;
+      }
+      if (kpi.kpi_type === "copy" && kpi.formula?.source_id) {
+        return kpiEntries
+          .filter(e => e.kpi_id === kpi.formula.source_id && e.entry_date >= startISO && e.entry_date <= endISO)
+          .reduce((s, e) => s + Number(e.value), 0);
+      }
+      return kpiEntries
+        .filter(e => e.kpi_id === kpi.id && e.entry_date >= startISO && e.entry_date <= endISO)
+        .reduce((s, e) => s + Number(e.value), 0);
+    };
+
+    // 🗓 Сүүлийн 7 хоног (anchor - 6 to anchor)
+    const last7End = new Date(anchorDate);
+    const last7Start = new Date(anchorDate);
+    last7Start.setDate(last7Start.getDate() - 6);
+    // Өмнөх 7 хоног (anchor - 13 to anchor - 7)
+    const prev7End = new Date(anchorDate);
+    prev7End.setDate(prev7End.getDate() - 7);
+    const prev7Start = new Date(anchorDate);
+    prev7Start.setDate(prev7Start.getDate() - 13);
+
+    const last7Total = computeRangeTotal(fmtDate(last7Start), fmtDate(last7End));
+    const prev7Total = computeRangeTotal(fmtDate(prev7Start), fmtDate(prev7End));
+    const trend7d = prev7Total > 0
+      ? ((last7Total - prev7Total) / prev7Total) * 100
+      : (last7Total > 0 ? 100 : null);
+
+    // 📆 Анхорын сар vs өмнөх сар
+    const monthStart = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1);
+    const monthEnd = new Date(anchorDate.getFullYear(), anchorDate.getMonth() + 1, 0);
+    const prevMonthStart = new Date(anchorDate.getFullYear(), anchorDate.getMonth() - 1, 1);
+    const prevMonthEnd = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 0);
+
+    const currMonthTotal = computeRangeTotal(fmtDate(monthStart), fmtDate(monthEnd));
+    const prevMonthTotal = computeRangeTotal(fmtDate(prevMonthStart), fmtDate(prevMonthEnd));
+    const trendMonth = prevMonthTotal > 0
+      ? ((currMonthTotal - prevMonthTotal) / prevMonthTotal) * 100
+      : (currMonthTotal > 0 ? 100 : null);
+
+    // ↗/↘ icon-руу backwards compat (7d-г primary)
+    const trend = trend7d !== null ? { change: trend7d, up: trend7d > 0 } : null;
+
+    const color = KPI_COLORS[kpiIdx % KPI_COLORS.length];
+    // Sparkline — сүүлийн 7 өдөр
+    const chartPoints = (() => {
+      const points = [];
+      const endD = new Date(periodRange.end || new Date());
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date(endD); d.setDate(d.getDate() - i);
+        const dStr = d.toISOString().slice(0, 10);
+        points.push(computeRangeTotal(dStr, dStr));
+      }
+      return points;
+    })();
+    // 🎯 Зорилт (статик эсвэл динамик)
+    let target = null;
+    if (((kpi.target) || (kpi.target_source_kpi_id && kpi.target_percent)) && entries.length > 0) {
+      let targetTotal = 0;
+      const isDynamic = !!(kpi.target_source_kpi_id && kpi.target_percent);
+      if (isDynamic) {
+        const sourceTotal = filteredEntries.filter(e => e.kpi_id === kpi.target_source_kpi_id).reduce((s, e) => s + Number(e.value || 0), 0);
+        targetTotal = (sourceTotal * Number(kpi.target_percent)) / 100;
+      } else if (kpi.target) {
+        targetTotal = Number(kpi.target);
+        if (kpi.target_period === "daily") {
+          const days = Math.max(1, Math.ceil((new Date(periodRange.end) - new Date(periodRange.start)) / 86400000) + 1);
+          targetTotal = Number(kpi.target) * days;
+        } else if (kpi.target_period === "weekly") {
+          const weeks = Math.max(1, Math.ceil((new Date(periodRange.end) - new Date(periodRange.start)) / (7 * 86400000)));
+          targetTotal = Number(kpi.target) * weeks;
+        }
+      }
+      if (targetTotal > 0) target = { total: targetTotal, dynamic: isDynamic };
+    }
+    const pct = target ? Math.min(100, (total / target.total) * 100) : null;
+    return { kpi, total, entries, trend7d, trendMonth, chartPoints, target, color, pct, idx: kpiIdx };
+  };
+
   const dateInput = (value, onChange, type = "date") => <input type={type} value={value} onChange={(e) => onChange(e.target.value)} className="md-date" style={{ fontFamily: FS, height: 34 }} />;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 17, fontFamily: FS, color: MC.text }}>
@@ -48755,198 +48884,170 @@ function KPIDashboardView({ departments, kpiDefs, kpiEntries, isAdmin, currentUs
           {isAdmin && kpiDefs.length === 0 && <button type="button" onClick={onAddKpi} className="md-btn" style={{ marginTop: 14, fontFamily: FS }}><Plus size={14} /> Эхний KPI нэмэх</button>}
         </div>
       ) : (
-        visibleDepts.map((dept, deptIdx) => {
-          const deptKpis = kpiDefs.filter(k => k.department_id === dept.id);
-          if (deptKpis.length === 0) return null;
-          const canEnter = isAdmin || isDeptManager(dept.id);
-
-          return (
-            <div key={dept.id} className="md-card" style={{ padding: "14px 17px 17px", animation: `md-up .5s ${(0.1 + deptIdx * 0.07).toFixed(2)}s ease both` }}>
-              {/* Хэлтсийн толгой */}
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
-                <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                  <span style={{ fontSize: 10, letterSpacing: ".14em", textTransform: "uppercase", color: MC.n300, display: "flex", alignItems: "center", gap: 6 }}><Users size={12} style={{ color: MC.accent }} />Хэлтэс</span>
-                  <h3 style={{ margin: 0, fontSize: 22, fontWeight: 500, letterSpacing: "-.02em", fontFamily: FD }}>{dept.name}</h3>
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  {isAdmin && selectedDept === "all" && visibleDepts.length > 1 && (
-                    <div className="md-seg">
-                      <button type="button" onClick={() => moveDept(dept.id, "up")} disabled={deptIdx === 0} title="Дээш" style={{ padding: "0 8px", opacity: deptIdx === 0 ? .35 : 1 }}>▲</button>
-                      <button type="button" onClick={() => moveDept(dept.id, "down")} disabled={deptIdx === visibleDepts.length - 1} title="Доош" style={{ padding: "0 8px", opacity: deptIdx === visibleDepts.length - 1 ? .35 : 1 }}>▼</button>
-                    </div>
-                  )}
-                  {canEnter && <button type="button" onClick={() => onOpenInputForm(dept.id)} className="md-btn" style={{ fontFamily: FS }}><Plus size={14} /> Тоо оруулах</button>}
-                </div>
-              </div>
-
-              {/* KPI cards or Charts */}
-              {viewMode === "charts" ? (
-                <>
-                  {/* 🗓 Хэлтсийн anchor огноо — Зөвхөн week/month grouping үед */}
-                  {(chartGroupBy === "week" || chartGroupBy === "month") && (
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 10, padding: "8px 11px", borderRadius: 8, background: MC.a900 }}>
-                      <span style={{ fontSize: 11, letterSpacing: ".1em", textTransform: "uppercase", color: MC.a200, display: "flex", alignItems: "center", gap: 4 }}><Calendar size={12} />{chartGroupBy === "week" ? "Эхлэх огноо" : "Эхлэх сар"}</span>
-                      <input type="date" value={deptAnchorDates[dept.id] || new Date().toISOString().slice(0, 10)} onChange={(e) => setDeptAnchor(dept.id, e.target.value)} className="md-date" style={{ fontFamily: FS, height: 30 }} />
-                      <span style={{ fontSize: 11, color: MC.n300 }}>{chartGroupBy === "week" ? "→ сонгосон огнооноос буцаж сүүлийн 5 долоо хоног" : "→ сонгосон сараас буцаж сүүлийн 5 сар"}</span>
-                      <button type="button" onClick={() => setDeptAnchor(dept.id, new Date().toISOString().slice(0, 10))} style={{ marginLeft: "auto", fontSize: 12, color: MC.a200, background: "transparent", border: "none", cursor: "pointer", fontFamily: FS, fontWeight: 500 }}>Өнөөдөр</button>
-                    </div>
-                  )}
-                  <KpiChartView
-                    deptKpis={deptKpis}
-                    filteredEntries={filteredEntries}
-                    allEntries={kpiEntries}
-                    allKpis={kpiDefs}
-                    periodRange={periodRange}
-                    chartType={chartType}
-                    groupBy={chartGroupBy}
-                    anchorDate={deptAnchorDates[dept.id]}
-                    departmentId={dept.id}
-                    initialNote={dept.chart_notes || ""}
-                    canEdit={isAdmin}
-                    onNoteSaved={(deptId, newNote) => {
-                      setDepartments((prev) => prev.map((d) =>
-                        d.id === deptId ? { ...d, chart_notes: newNote } : d
-                      ));
-                    }}
-                  />
-                </>
-              ) : (
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(min(100%,205px),1fr))", gap: 8 }}>
-                {deptKpis.map((kpi, kpiIdx) => {
-                  let total = 0;
-                  let entries = [];
-
-                  // Calculated KPI: формулаар тооцоолох
-                  if (kpi.kpi_type === "calculated" && kpi.formula?.numerator_id && kpi.formula?.denominator_id) {
-                    const numEntries = filteredEntries.filter(e => e.kpi_id === kpi.formula.numerator_id);
-                    const denEntries = filteredEntries.filter(e => e.kpi_id === kpi.formula.denominator_id);
-                    const numSum = numEntries.reduce((s, e) => s + Number(e.value), 0);
-                    const denSum = denEntries.reduce((s, e) => s + Number(e.value), 0);
-                    const op = kpi.formula.operator;
-                    if (op === "divide") {
-                      total = denSum === 0 ? 0 : numSum / denSum;
-                    } else if (op === "multiply") {
-                      total = numSum * denSum;
-                    } else if (op === "add") {
-                      total = numSum + denSum;
-                    } else if (op === "subtract") {
-                      total = numSum - denSum;
-                    }
-                  } else if (kpi.kpi_type === "copy" && kpi.formula?.source_id) {
-                    // 📋 Copy KPI — source-ийн утгыг хуулна
-                    const srcEntries = filteredEntries.filter(e => e.kpi_id === kpi.formula.source_id);
-                    total = srcEntries.reduce((s, e) => s + Number(e.value), 0);
-                    entries = srcEntries; // түүх ч мөн хуулагдана
-                  } else {
-                    entries = filteredEntries.filter(e => e.kpi_id === kpi.id);
-                    total = entries.reduce((sum, e) => sum + Number(e.value), 0);
-                  }
-
-                  // 📊 Computed trends — 7 хоног vs өмнөх 7 хоног + Сар vs өмнөх сар
-                  // Anchor date нь сонгосон period-ийн төгсгөл (өнөөдөр/өчигдөр/сонгосон огноо)
-                  const fmtDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-                  const anchorDate = new Date(periodRange.end);
-
-                  // Helper: тухайн KPI-н нийт дүн (date range дотор)
-                  const computeRangeTotal = (startISO, endISO) => {
-                    if (kpi.kpi_type === "calculated" && kpi.formula?.numerator_id && kpi.formula?.denominator_id) {
-                      const n = kpiEntries
-                        .filter(e => e.kpi_id === kpi.formula.numerator_id && e.entry_date >= startISO && e.entry_date <= endISO)
-                        .reduce((s, e) => s + Number(e.value), 0);
-                      const d = kpiEntries
-                        .filter(e => e.kpi_id === kpi.formula.denominator_id && e.entry_date >= startISO && e.entry_date <= endISO)
-                        .reduce((s, e) => s + Number(e.value), 0);
-                      const op = kpi.formula.operator;
-                      if (op === "divide") return d === 0 ? 0 : n / d;
-                      if (op === "multiply") return n * d;
-                      if (op === "add") return n + d;
-                      if (op === "subtract") return n - d;
-                      return 0;
-                    }
-                    if (kpi.kpi_type === "copy" && kpi.formula?.source_id) {
-                      return kpiEntries
-                        .filter(e => e.kpi_id === kpi.formula.source_id && e.entry_date >= startISO && e.entry_date <= endISO)
-                        .reduce((s, e) => s + Number(e.value), 0);
-                    }
-                    return kpiEntries
-                      .filter(e => e.kpi_id === kpi.id && e.entry_date >= startISO && e.entry_date <= endISO)
-                      .reduce((s, e) => s + Number(e.value), 0);
-                  };
-
-                  // 🗓 Сүүлийн 7 хоног (anchor - 6 to anchor)
-                  const last7End = new Date(anchorDate);
-                  const last7Start = new Date(anchorDate);
-                  last7Start.setDate(last7Start.getDate() - 6);
-                  // Өмнөх 7 хоног (anchor - 13 to anchor - 7)
-                  const prev7End = new Date(anchorDate);
-                  prev7End.setDate(prev7End.getDate() - 7);
-                  const prev7Start = new Date(anchorDate);
-                  prev7Start.setDate(prev7Start.getDate() - 13);
-
-                  const last7Total = computeRangeTotal(fmtDate(last7Start), fmtDate(last7End));
-                  const prev7Total = computeRangeTotal(fmtDate(prev7Start), fmtDate(prev7End));
-                  const trend7d = prev7Total > 0
-                    ? ((last7Total - prev7Total) / prev7Total) * 100
-                    : (last7Total > 0 ? 100 : null);
-
-                  // 📆 Анхорын сар vs өмнөх сар
-                  const monthStart = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1);
-                  const monthEnd = new Date(anchorDate.getFullYear(), anchorDate.getMonth() + 1, 0);
-                  const prevMonthStart = new Date(anchorDate.getFullYear(), anchorDate.getMonth() - 1, 1);
-                  const prevMonthEnd = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 0);
-
-                  const currMonthTotal = computeRangeTotal(fmtDate(monthStart), fmtDate(monthEnd));
-                  const prevMonthTotal = computeRangeTotal(fmtDate(prevMonthStart), fmtDate(prevMonthEnd));
-                  const trendMonth = prevMonthTotal > 0
-                    ? ((currMonthTotal - prevMonthTotal) / prevMonthTotal) * 100
-                    : (currMonthTotal > 0 ? 100 : null);
-
-                  // ↗/↘ icon-руу backwards compat (7d-г primary)
-                  const trend = trend7d !== null ? { change: trend7d, up: trend7d > 0 } : null;
-
-                  const color = KPI_COLORS[kpiIdx % KPI_COLORS.length];
-                  // Sparkline — сүүлийн 7 өдөр
-                  const chartPoints = (() => {
-                    const points = [];
-                    const endD = new Date(periodRange.end || new Date());
-                    for (let i = 6; i >= 0; i--) {
-                      const d = new Date(endD); d.setDate(d.getDate() - i);
-                      const dStr = d.toISOString().slice(0, 10);
-                      points.push(computeRangeTotal(dStr, dStr));
-                    }
-                    return points;
-                  })();
-                  // 🎯 Зорилт (статик эсвэл динамик)
-                  let target = null;
-                  if (((kpi.target) || (kpi.target_source_kpi_id && kpi.target_percent)) && entries.length > 0) {
-                    let targetTotal = 0;
-                    const isDynamic = !!(kpi.target_source_kpi_id && kpi.target_percent);
-                    if (isDynamic) {
-                      const sourceTotal = filteredEntries.filter(e => e.kpi_id === kpi.target_source_kpi_id).reduce((s, e) => s + Number(e.value || 0), 0);
-                      targetTotal = (sourceTotal * Number(kpi.target_percent)) / 100;
-                    } else if (kpi.target) {
-                      targetTotal = Number(kpi.target);
-                      if (kpi.target_period === "daily") {
-                        const days = Math.max(1, Math.ceil((new Date(periodRange.end) - new Date(periodRange.start)) / 86400000) + 1);
-                        targetTotal = Number(kpi.target) * days;
-                      } else if (kpi.target_period === "weekly") {
-                        const weeks = Math.max(1, Math.ceil((new Date(periodRange.end) - new Date(periodRange.start)) / (7 * 86400000)));
-                        targetTotal = Number(kpi.target) * weeks;
-                      }
-                    }
-                    if (targetTotal > 0) target = { total: targetTotal, dynamic: isDynamic };
-                  }
+        <>
+          {/* 🎯 Хэлтэс бүрийн зорилтын биелэлт — тойрог зурвас */}
+          {(() => {
+            const rings = visibleDepts.map((dept) => {
+              const deptKpis = kpiDefs.filter((k) => k.department_id === dept.id);
+              const st = deptKpis.map((k, i) => computeKpiStat(k, i));
+              const withT = st.filter((x) => x.target);
+              const avg = withT.length ? withT.reduce((s, x) => s + x.pct, 0) / withT.length : null;
+              const met = withT.filter((x) => x.total >= x.target.total).length;
+              return { dept, n: deptKpis.length, withT: withT.length, avg, met };
+            }).filter((r) => r.n > 0);
+            if (!rings.length) return null;
+            return (
+              <div className="md-card" style={{ padding: "14px 16px", display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 10, animation: "md-up .5s .08s ease both" }}>
+                {rings.map(({ dept, n, withT, avg, met }) => {
+                  const c = avg === null ? "#c8dcd9" : avg >= 80 ? "#0E9C8E" : avg >= 50 ? "#f59e0b" : "#d94b3b";
+                  const dash = 144.5, off = avg === null ? dash : dash * (1 - Math.min(100, avg) / 100);
                   return (
-                    <AdminKpiCard key={kpi.id} kpi={kpi} total={total} entriesCount={entries.length} trend7d={trend7d} trendMonth={trendMonth}
-                      chartPoints={chartPoints} target={target} color={color} index={kpiIdx} isAdmin={isAdmin}
-                      onEdit={() => onEditKpi(kpi)} onDelete={() => setConfirmDelKpi(kpi)} periodKey={periodRange.start + periodRange.end} />
+                    <button key={dept.id} type="button" onClick={() => setSelectedDept(selectedDept === dept.id ? "all" : dept.id)} title="Зөвхөн энэ хэлтсийг харах"
+                      style={{ display: "flex", alignItems: "center", gap: 12, background: selectedDept === dept.id ? MC.a900 : "transparent", border: "none", borderRadius: 12, padding: "4px 6px", cursor: "pointer", textAlign: "left", fontFamily: FS }}>
+                      <svg viewBox="0 0 56 56" style={{ width: 56, height: 56, flexShrink: 0 }}>
+                        <circle cx="28" cy="28" r="23" fill="none" stroke="rgba(12,42,48,.08)" strokeWidth="6" />
+                        <circle cx="28" cy="28" r="23" fill="none" stroke={c} strokeWidth="6" strokeLinecap="round" strokeDasharray={dash} strokeDashoffset={off} transform="rotate(-90 28 28)" style={{ transition: "stroke-dashoffset .8s ease" }} />
+                        <text x="28" y="32" textAnchor="middle" fontSize="12" fontWeight="600" fill={avg === null ? "#8fabac" : MC.text}>{avg === null ? "—" : `${Math.round(avg)}%`}</text>
+                      </svg>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 14, fontWeight: 600, color: MC.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{dept.name}</div>
+                        <div style={{ fontSize: 11, color: MC.n300 }}>{avg === null ? "зорилт тавиагүй" : "зорилтын биелэлт"}</div>
+                        <div style={{ fontSize: 12, fontWeight: 600, color: "#0a645c" }}>{n} KPI{withT ? ` · ${met} биелсэн` : ""}</div>
+                      </div>
+                    </button>
                   );
                 })}
               </div>
-              )}
-            </div>
-          );
-        })
+            );
+          })()}
+
+          {visibleDepts.map((dept, deptIdx) => {
+            const deptKpis = kpiDefs.filter(k => k.department_id === dept.id);
+            if (deptKpis.length === 0) return null;
+            const canEnter = isAdmin || isDeptManager(dept.id);
+            const stats = deptKpis.map((k, i) => computeKpiStat(k, i));
+            const lead = stats[0];
+            const rest = stats.slice(1);
+            const leadDec = lead.kpi.decimals || 0;
+            const liveN = (departments.find((d) => d.id === dept.id)?.member_count) || null;
+            const Tools = ({ st }) => isAdmin ? (
+              <span className="md-kpi-tools" style={{ display: "flex", gap: 2, position: "absolute", right: 8, top: 8 }}>
+                <button type="button" onClick={() => onEditKpi(st.kpi)} title="Засах" style={{ color: MC.n300, background: "transparent", border: "none", cursor: "pointer", padding: 2 }}><Edit3 size={12} /></button>
+                <button type="button" onClick={() => setConfirmDelKpi(st.kpi)} title="Устгах" style={{ color: MC.red, background: "transparent", border: "none", cursor: "pointer", padding: 2 }}><Trash2 size={12} /></button>
+              </span>
+            ) : null;
+            const Spark = ({ st, w = 54, h = 22 }) => {
+              const pts = st.chartPoints; const mx = Math.max(...pts, 1), mn = Math.min(...pts, 0), rg = mx - mn || 1;
+              const line = pts.map((v, i) => `${((i / Math.max(1, pts.length - 1)) * w).toFixed(1)},${(h - 2 - ((v - mn) / rg) * (h - 4)).toFixed(1)}`).join(" ");
+              const col = st.trend7d !== null && st.trend7d < 0 ? "#d94b3b" : st.trend7d === null || st.trend7d === 0 ? "#5b7c7e" : "#0E9C8E";
+              return <svg viewBox={`0 0 ${w} ${h}`} style={{ width: w, height: h, overflow: "visible" }}><polyline points={line} fill="none" stroke={col} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" /></svg>;
+            };
+            const Delta = ({ v, lbl }) => v === null ? <span style={{ fontSize: 11, color: MC.n300 }}>{lbl ? `${lbl}: ` : ""}өгөгдөлгүй</span>
+              : <span style={{ fontSize: 11, fontWeight: 600, color: v > 0 ? "#0a8f6a" : v < 0 ? "#d94b3b" : MC.n300, fontVariantNumeric: "tabular-nums" }}>{v > 0 ? "▲" : v < 0 ? "▼" : "→"} {Math.abs(v).toFixed(1)}%{lbl ? ` ${lbl}` : ""}</span>;
+
+            return (
+              <div key={dept.id} className={`md-card kpi-band-${deptIdx}`} style={{ padding: 16, display: "grid", gridTemplateColumns: "minmax(0,260px) minmax(0,1fr)", gap: 18, animation: `md-up .5s ${(0.1 + deptIdx * 0.07).toFixed(2)}s ease both` }}>
+                <style>{`@media (max-width:760px){ .kpi-band-${deptIdx} { grid-template-columns: 1fr !important; } .kpi-lead-${deptIdx} { border-right: none !important; border-bottom: 1px solid rgba(14,156,142,.18); padding: 0 0 14px !important; } }`}</style>
+                {/* Зүүн: хэлтэс + гол үзүүлэлт */}
+                <div className={`kpi-lead-${deptIdx}`} style={{ borderRight: "1px solid rgba(14,156,142,.18)", paddingRight: 18, position: "relative" }}>
+                  <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 6 }}>
+                    <div>
+                      <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600, letterSpacing: "-.01em" }}>{dept.name}</h3>
+                      <div style={{ fontSize: 12, color: MC.n300, marginTop: 2 }}>{deptKpis.length} KPI{liveN ? ` · ${liveN} ажилтан` : ""}</div>
+                    </div>
+                    {isAdmin && selectedDept === "all" && visibleDepts.length > 1 && (
+                      <div className="md-seg">
+                        <button type="button" onClick={() => moveDept(dept.id, "up")} disabled={deptIdx === 0} title="Дээш" style={{ padding: "0 8px", opacity: deptIdx === 0 ? .35 : 1 }}>▲</button>
+                        <button type="button" onClick={() => moveDept(dept.id, "down")} disabled={deptIdx === visibleDepts.length - 1} title="Доош" style={{ padding: "0 8px", opacity: deptIdx === visibleDepts.length - 1 ? .35 : 1 }}>▼</button>
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ marginTop: 14, position: "relative" }}>
+                    <div style={{ fontSize: 40, fontWeight: 600, letterSpacing: "-.03em", lineHeight: 1, fontVariantNumeric: "tabular-nums", color: MC.text }}>
+                      {kpiFmt(lead.total, leadDec)}{lead.kpi.unit && <span style={{ fontSize: 14, color: MC.n300, fontWeight: 500, marginLeft: 5, letterSpacing: 0 }}>{lead.kpi.unit}</span>}
+                    </div>
+                    <div style={{ fontSize: 12, color: MC.n300, marginTop: 6, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <span>{lead.kpi.name} · {periodRange.label}</span>
+                      {isAdmin && <span className="md-kpi-tools" style={{ display: "inline-flex", gap: 2 }}>
+                        <button type="button" onClick={() => onEditKpi(lead.kpi)} title="Засах" style={{ color: MC.n300, background: "transparent", border: "none", cursor: "pointer", padding: 0 }}><Edit3 size={12} /></button>
+                        <button type="button" onClick={() => setConfirmDelKpi(lead.kpi)} title="Устгах" style={{ color: MC.red, background: "transparent", border: "none", cursor: "pointer", padding: 0 }}><Trash2 size={12} /></button>
+                      </span>}
+                    </div>
+                    <div style={{ display: "flex", gap: 10, marginTop: 6, flexWrap: "wrap" }}><Delta v={lead.trend7d} lbl="7 хоног" /><Delta v={lead.trendMonth} lbl="сар" /></div>
+                    {lead.target && (
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, fontSize: 12 }}>
+                        <div style={{ flex: 1, height: 6, borderRadius: 3, background: "rgba(12,42,48,.08)", overflow: "hidden" }}><i style={{ display: "block", height: "100%", width: `${lead.pct}%`, background: lead.pct >= 80 ? "#0E9C8E" : lead.pct >= 50 ? "#f59e0b" : "#d94b3b", borderRadius: 3, transition: "width .6s" }} /></div>
+                        <b style={{ fontWeight: 600, color: lead.pct >= 80 ? "#0a645c" : "#b45309", fontVariantNumeric: "tabular-nums" }}>{Math.round(lead.pct)}%</b>
+                        <span style={{ color: MC.n300 }}>/ {kpiFmt(lead.target.total, leadDec)}{lead.target.dynamic ? " (динамик)" : ""}</span>
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ display: "flex", gap: 6, marginTop: 14, flexWrap: "wrap" }}>
+                    {canEnter && <button type="button" onClick={() => onOpenInputForm(dept.id)} className="md-btn" style={{ fontFamily: FS }}><Plus size={14} /> Тоо оруулах</button>}
+                    <button type="button" onClick={() => setViewMode(viewMode === "charts" ? "cards" : "charts")} className="md-btn" style={{ fontFamily: FS, background: "transparent", color: MC.text, border: `1px solid ${MC.divider}` }}>{viewMode === "charts" ? "Карт" : "График"}</button>
+                  </div>
+                </div>
+
+                {/* Баруун: бусад KPI карт эсвэл график */}
+                <div style={{ minWidth: 0 }}>
+                  {viewMode === "charts" ? (
+                    <>
+                      {(chartGroupBy === "week" || chartGroupBy === "month") && (
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 10, padding: "8px 11px", borderRadius: 8, background: MC.a900 }}>
+                          <span style={{ fontSize: 11, color: MC.a200, display: "flex", alignItems: "center", gap: 4 }}><Calendar size={12} />{chartGroupBy === "week" ? "Эхлэх огноо" : "Эхлэх сар"}</span>
+                          <input type="date" value={deptAnchorDates[dept.id] || new Date().toISOString().slice(0, 10)} onChange={(e) => setDeptAnchor(dept.id, e.target.value)} className="md-date" style={{ fontFamily: FS, height: 30 }} />
+                          <span style={{ fontSize: 11, color: MC.n300 }}>{chartGroupBy === "week" ? "→ сонгосон огнооноос буцаж сүүлийн 5 долоо хоног" : "→ сонгосон сараас буцаж сүүлийн 5 сар"}</span>
+                          <button type="button" onClick={() => setDeptAnchor(dept.id, new Date().toISOString().slice(0, 10))} style={{ marginLeft: "auto", fontSize: 12, color: MC.a200, background: "transparent", border: "none", cursor: "pointer", fontFamily: FS, fontWeight: 500 }}>Өнөөдөр</button>
+                        </div>
+                      )}
+                      <KpiChartView
+                        deptKpis={deptKpis}
+                        filteredEntries={filteredEntries}
+                        allEntries={kpiEntries}
+                        allKpis={kpiDefs}
+                        periodRange={periodRange}
+                        chartType={chartType}
+                        groupBy={chartGroupBy}
+                        anchorDate={deptAnchorDates[dept.id]}
+                        departmentId={dept.id}
+                        initialNote={dept.chart_notes || ""}
+                        canEdit={isAdmin}
+                        onNoteSaved={() => {}}
+                      />
+                    </>
+                  ) : rest.length === 0 ? (
+                    <div style={{ height: "100%", display: "grid", placeItems: "center", color: MC.n300, fontSize: 13, padding: 24 }}>Энэ хэлтэст нэг л KPI байна</div>
+                  ) : (
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(160px,1fr))", gap: 10, alignContent: "start" }}>
+                      {rest.map((st) => {
+                        const dec = st.kpi.decimals || 0;
+                        return (
+                          <div key={st.kpi.id} className="md-kpi" style={{ position: "relative", padding: "12px 12px 10px", borderRadius: 14, background: "rgba(255,255,255,.55)", border: "1px solid rgba(255,255,255,.8)", display: "flex", flexDirection: "column", gap: 0 }}>
+                            <Tools st={st} />
+                            <div style={{ fontSize: 11, color: MC.n300, marginBottom: 6, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", paddingRight: isAdmin ? 40 : 0 }} title={st.kpi.name}>{st.kpi.name}{st.kpi.kpi_type === "calculated" ? " ·ƒ" : ""}</div>
+                            <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 6 }}>
+                              <div style={{ fontSize: 22, fontWeight: 600, letterSpacing: "-.02em", fontVariantNumeric: "tabular-nums", lineHeight: 1.1, color: MC.text, minWidth: 0 }}>
+                                {kpiFmt(st.total, dec)}{st.kpi.unit && <span style={{ fontSize: 11, color: MC.n300, fontWeight: 500, marginLeft: 3 }}>{st.kpi.unit}</span>}
+                              </div>
+                              <Spark st={st} />
+                            </div>
+                            <div style={{ marginTop: 4 }}><Delta v={st.trend7d} lbl="7 хоног" /></div>
+                            {st.target && (
+                              <>
+                                <div style={{ height: 6, borderRadius: 3, background: "rgba(12,42,48,.08)", overflow: "hidden", marginTop: 8 }}><i style={{ display: "block", height: "100%", width: `${st.pct}%`, background: st.pct >= 80 ? "#0E9C8E" : st.pct >= 50 ? "#f59e0b" : "#d94b3b", borderRadius: 3 }} /></div>
+                                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: MC.n300, marginTop: 4 }}><span>зорилт {kpiFmt(st.target.total, dec)}</span><span>{st.total >= st.target.total ? "биелсэн" : `${Math.round(st.pct)}%`}</span></div>
+                              </>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </>
       )}
 
       {confirmDelKpi && (
