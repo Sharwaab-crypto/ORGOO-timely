@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.11.29-kpi-dash";
+const BUILD_VERSION = "v2026.11.29-kpi-dash2";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -48591,6 +48591,9 @@ function KPIDashboardView({ departments, kpiDefs, kpiEntries, isAdmin, currentUs
   const [chartGroupBy, setChartGroupBy] = useState("day"); // day | week | month
   // 🗓 Хэлтэс бүрд тус тусдаа anchor огноо хадгалах { [deptId]: "YYYY-MM-DD" }
   const [deptAnchorDates, setDeptAnchorDates] = useState({});
+  // ⭐ Хэлтэс бүрийн гол (том) KPI — localStorage
+  const [leadKpis, setLeadKpis] = useState(() => { try { return JSON.parse(localStorage.getItem("orgoo-dept-lead") || "{}"); } catch { return {}; } });
+  const setLeadKpi = (deptId, kpiId) => setLeadKpis((prev) => { const n = { ...prev, [deptId]: kpiId }; try { localStorage.setItem("orgoo-dept-lead", JSON.stringify(n)); } catch {} return n; });
   const setDeptAnchor = (deptId, dateISO) => {
     setDeptAnchorDates((prev) => ({ ...prev, [deptId]: dateISO }));
   };
@@ -48926,8 +48929,9 @@ function KPIDashboardView({ departments, kpiDefs, kpiEntries, isAdmin, currentUs
             if (deptKpis.length === 0) return null;
             const canEnter = isAdmin || isDeptManager(dept.id);
             const stats = deptKpis.map((k, i) => computeKpiStat(k, i));
-            const lead = stats[0];
-            const rest = stats.slice(1);
+            const leadIdx = Math.max(0, stats.findIndex((x) => x.kpi.id === leadKpis[dept.id]));
+            const lead = stats[leadIdx];
+            const rest = stats.filter((_, i) => i !== leadIdx);
             const leadDec = lead.kpi.decimals || 0;
             const liveN = (departments.find((d) => d.id === dept.id)?.member_count) || null;
             const Tools = ({ st }) => isAdmin ? (
@@ -48967,7 +48971,12 @@ function KPIDashboardView({ departments, kpiDefs, kpiEntries, isAdmin, currentUs
                       {kpiFmt(lead.total, leadDec)}{lead.kpi.unit && <span style={{ fontSize: 14, color: MC.n300, fontWeight: 500, marginLeft: 5, letterSpacing: 0 }}>{lead.kpi.unit}</span>}
                     </div>
                     <div style={{ fontSize: 12, color: MC.n300, marginTop: 6, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                      <span>{lead.kpi.name} · {periodRange.label}</span>
+                      {canEnter && stats.length > 1 ? (
+                        <select value={lead.kpi.id} onChange={(e) => setLeadKpi(dept.id, e.target.value)} title="Гол KPI сонгох" className="md-select" style={{ fontFamily: FS, height: 26, fontSize: 12, padding: "0 24px 0 8px", maxWidth: 200 }}>
+                          {stats.map((x) => <option key={x.kpi.id} value={x.kpi.id}>{x.kpi.name}</option>)}
+                        </select>
+                      ) : <span>{lead.kpi.name}</span>}
+                      <span>· {periodRange.label}</span>
                       {isAdmin && <span className="md-kpi-tools" style={{ display: "inline-flex", gap: 2 }}>
                         <button type="button" onClick={() => onEditKpi(lead.kpi)} title="Засах" style={{ color: MC.n300, background: "transparent", border: "none", cursor: "pointer", padding: 0 }}><Edit3 size={12} /></button>
                         <button type="button" onClick={() => setConfirmDelKpi(lead.kpi)} title="Устгах" style={{ color: MC.red, background: "transparent", border: "none", cursor: "pointer", padding: 0 }}><Trash2 size={12} /></button>
@@ -49024,7 +49033,8 @@ function KPIDashboardView({ departments, kpiDefs, kpiEntries, isAdmin, currentUs
                         return (
                           <div key={st.kpi.id} className="md-kpi" style={{ position: "relative", padding: "12px 12px 10px", borderRadius: 14, background: "rgba(255,255,255,.55)", border: "1px solid rgba(255,255,255,.8)", display: "flex", flexDirection: "column", gap: 0 }}>
                             <Tools st={st} />
-                            <div style={{ fontSize: 11, color: MC.n300, marginBottom: 6, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", paddingRight: isAdmin ? 40 : 0 }} title={st.kpi.name}>{st.kpi.name}{st.kpi.kpi_type === "calculated" ? " ·ƒ" : ""}</div>
+                            {canEnter && <button type="button" onClick={() => setLeadKpi(dept.id, st.kpi.id)} title="Гол KPI болгох" style={{ position: "absolute", right: isAdmin ? 44 : 8, top: 8, color: MC.n300, background: "transparent", border: "none", cursor: "pointer", padding: 2, fontSize: 12, lineHeight: 1 }}>☆</button>}
+                            <div style={{ fontSize: 11, color: MC.n300, marginBottom: 6, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", paddingRight: isAdmin ? 60 : 20 }} title={st.kpi.name}>{st.kpi.name}{st.kpi.kpi_type === "calculated" ? " ·ƒ" : ""}</div>
                             <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 6 }}>
                               <div style={{ fontSize: 22, fontWeight: 600, letterSpacing: "-.02em", fontVariantNumeric: "tabular-nums", lineHeight: 1.1, color: MC.text, minWidth: 0 }}>
                                 {kpiFmt(st.total, dec)}{st.kpi.unit && <span style={{ fontSize: 11, color: MC.n300, fontWeight: 500, marginLeft: 3 }}>{st.kpi.unit}</span>}
