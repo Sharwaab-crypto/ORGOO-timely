@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.11.29-kpi-tasks";
+const BUILD_VERSION = "v2026.11.29-kpi-tasks2";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -48650,11 +48650,11 @@ function DeptTaskList({ deptId, canEdit, currentUserId }) {
       </div>
       {canEdit && (
         <div style={{ marginTop: 8, display: "grid", gap: 6 }}>
-          <input value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") add(); }} placeholder="Шинэ таск…" className="md-date" style={{ fontFamily: FS, height: 32, width: "100%", boxSizing: "border-box" }} />
+          <input value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") add(); }} placeholder="Шинэ таск…" className="md-date" style={{ fontFamily: FS, height: 32, width: "100%", boxSizing: "border-box", borderRadius: 8 }} />
+          <input value={assignee} onChange={(e) => setAssignee(e.target.value)} placeholder="Хариуцагч" className="md-date" style={{ fontFamily: FS, height: 30, width: "100%", boxSizing: "border-box", fontSize: 12, borderRadius: 8 }} />
           <div style={{ display: "flex", gap: 6 }}>
-            <input value={assignee} onChange={(e) => setAssignee(e.target.value)} placeholder="Хариуцагч" className="md-date" style={{ fontFamily: FS, height: 30, flex: 1, minWidth: 0, fontSize: 12 }} />
-            <input type="date" value={due} onChange={(e) => setDue(e.target.value)} className="md-date" style={{ fontFamily: FS, height: 30, width: 128, fontSize: 12 }} />
-            <button type="button" onClick={add} disabled={!title.trim() || adding} className="md-btn" style={{ fontFamily: FS, height: 30, padding: "0 10px", opacity: title.trim() ? 1 : .5 }}><Plus size={14} /></button>
+            <input type="date" value={due} onChange={(e) => setDue(e.target.value)} className="md-date" style={{ fontFamily: FS, height: 30, flex: 1, minWidth: 0, boxSizing: "border-box", fontSize: 12, borderRadius: 8 }} />
+            <button type="button" onClick={add} disabled={!title.trim() || adding} className="md-btn" style={{ fontFamily: FS, height: 30, padding: "0 12px", flexShrink: 0, opacity: title.trim() ? 1 : .5 }}><Plus size={14} /> Нэмэх</button>
           </div>
         </div>
       )}
@@ -49030,10 +49030,10 @@ function KPIDashboardView({ departments, kpiDefs, kpiEntries, isAdmin, currentUs
               : <span style={{ fontSize: 11, fontWeight: 600, color: v > 0 ? "#0a8f6a" : v < 0 ? "#d94b3b" : MC.n300, fontVariantNumeric: "tabular-nums" }}>{v > 0 ? "▲" : v < 0 ? "▼" : "→"} {Math.abs(v).toFixed(1)}%{lbl ? ` ${lbl}` : ""}</span>;
 
             return (
-              <div key={dept.id} className={`md-card kpi-band-${deptIdx}`} style={{ padding: 16, display: "grid", gridTemplateColumns: "minmax(0,260px) minmax(0,1fr)", gap: 18, animation: `md-up .5s ${(0.1 + deptIdx * 0.07).toFixed(2)}s ease both` }}>
-                <style>{`@media (max-width:760px){ .kpi-band-${deptIdx} { grid-template-columns: 1fr !important; } .kpi-lead-${deptIdx} { border-right: none !important; border-bottom: 1px solid rgba(14,156,142,.18); padding: 0 0 14px !important; } }`}</style>
+              <div key={dept.id} className={`md-card kpi-band-${deptIdx}`} style={{ padding: 16, display: "grid", gridTemplateColumns: viewMode === "charts" ? "minmax(0,300px) minmax(0,1fr)" : "minmax(0,260px) minmax(0,1fr)", gap: 18, animation: `md-up .5s ${(0.1 + deptIdx * 0.07).toFixed(2)}s ease both` }}>
+                <style>{`.kpi-band-${deptIdx} input, .kpi-band-${deptIdx} select { box-sizing: border-box; max-width: 100%; } @media (max-width:760px){ .kpi-band-${deptIdx} { grid-template-columns: 1fr !important; } .kpi-lead-${deptIdx} { border-right: none !important; border-bottom: 1px solid rgba(14,156,142,.18); padding: 0 0 14px !important; } }`}</style>
                 {/* Зүүн: хэлтэс + гол үзүүлэлт */}
-                <div className={`kpi-lead-${deptIdx}`} style={{ borderRight: "1px solid rgba(14,156,142,.18)", paddingRight: 18, position: "relative" }}>
+                <div className={`kpi-lead-${deptIdx}`} style={{ borderRight: "1px solid rgba(14,156,142,.18)", paddingRight: 18, position: "relative", minWidth: 0 }}>
                   <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 6 }}>
                     <div>
                       <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600, letterSpacing: "-.01em" }}>{dept.name}</h3>
@@ -49050,18 +49050,18 @@ function KPIDashboardView({ departments, kpiDefs, kpiEntries, isAdmin, currentUs
                     <div style={{ fontSize: 40, fontWeight: 600, letterSpacing: "-.03em", lineHeight: 1, fontVariantNumeric: "tabular-nums", color: MC.text }}>
                       {kpiFmt(lead.total, leadDec)}{lead.kpi.unit && <span style={{ fontSize: 14, color: MC.n300, fontWeight: 500, marginLeft: 5, letterSpacing: 0 }}>{lead.kpi.unit}</span>}
                     </div>
-                    <div style={{ fontSize: 12, color: MC.n300, marginTop: 6, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 6 }}>
                       {canEnter && stats.length > 1 ? (
-                        <select value={lead.kpi.id} onChange={(e) => setLeadKpi(dept.id, e.target.value)} title="Гол KPI сонгох" className="md-select" style={{ fontFamily: FS, height: 26, fontSize: 12, padding: "0 24px 0 8px", maxWidth: 200 }}>
+                        <select value={lead.kpi.id} onChange={(e) => setLeadKpi(dept.id, e.target.value)} title="Гол KPI сонгох" className="md-select" style={{ fontFamily: FS, height: 30, fontSize: 13, fontWeight: 600, padding: "0 8px", flex: 1, minWidth: 0 }}>
                           {stats.map((x) => <option key={x.kpi.id} value={x.kpi.id}>{x.kpi.name}</option>)}
                         </select>
-                      ) : <span>{lead.kpi.name}</span>}
-                      <span>· {periodRange.label}</span>
-                      {isAdmin && <span className="md-kpi-tools" style={{ display: "inline-flex", gap: 2 }}>
+                      ) : <span style={{ fontSize: 13, fontWeight: 600, color: MC.text }}>{lead.kpi.name}</span>}
+                      {isAdmin && <span className="md-kpi-tools" style={{ display: "inline-flex", gap: 4, flexShrink: 0 }}>
                         <button type="button" onClick={() => onEditKpi(lead.kpi)} title="Засах" style={{ color: MC.n300, background: "transparent", border: "none", cursor: "pointer", padding: 0 }}><Edit3 size={12} /></button>
                         <button type="button" onClick={() => setConfirmDelKpi(lead.kpi)} title="Устгах" style={{ color: MC.red, background: "transparent", border: "none", cursor: "pointer", padding: 0 }}><Trash2 size={12} /></button>
                       </span>}
                     </div>
+                    <div style={{ fontSize: 12, color: MC.n300, marginTop: 6 }}>{periodRange.label}</div>
                     <div style={{ display: "flex", gap: 10, marginTop: 6, flexWrap: "wrap" }}><Delta v={lead.trend7d} lbl="7 хоног" /><Delta v={lead.trendMonth} lbl="сар" /></div>
                     {lead.target && (
                       <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, fontSize: 12 }}>
