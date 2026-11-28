@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.11.29-kpi-tasks2";
+const BUILD_VERSION = "v2026.11.29-sidebar-glass";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -15,6 +15,7 @@ import {
   Bell, Phone, ShoppingBag, Package, RefreshCw,
   Truck, DollarSign, Headphones, Warehouse, Menu, Search, Megaphone, Store,
   Coins, XCircle, Trophy, Info, Link2,
+  Gauge, Headset, Wallet, UsersRound, Map as MapIcon, LayoutDashboard, CalendarDays, Lightbulb, Wrench, ClipboardList, PhoneCall, PhoneOff, Bookmark, ShoppingCart, Share2, MapPinned, Ban, FileX, Signpost, FilePen, Scale, Receipt, LineChart as LineChartIcon, PiggyBank, PackagePlus, PackageSearch, Boxes, ArrowLeftRight, ListChecks, History, Network, Building2, CalendarOff, NotebookPen, ServerCrash, Kanban,
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import {
@@ -821,6 +822,22 @@ function AppRoot() {
         width: 100% !important;
       }
       
+      /* ═══ Sidebar · шилэн, шугамтай ═══ */
+      .sb-sec { padding: 7px 8px; border-radius: 9px; }
+      .sb-sec:hover { background: rgba(14,156,142,.06); }
+      .sb-items { position: relative; padding: 2px 0 6px; }
+      .sb-items:before { content: ""; position: absolute; left: 18px; top: 4px; bottom: 8px; width: 1px; background: rgba(14,156,142,.22); }
+      .sb-tab { position: relative; margin-left: 26px; width: calc(100% - 26px) !important; padding: 6px 8px 6px 12px; border-radius: 8px; }
+      .sb-tab:before { content: ""; position: absolute; left: -11px; top: 50%; width: 7px; height: 7px; border-radius: 50%; background: #fff; border: 1.5px solid rgba(14,156,142,.35); transform: translateY(-50%); transition: all .15s; }
+      .sb-tab:hover { background: rgba(14,156,142,.06); }
+      .sb-tab-on { background: #fff; box-shadow: 0 1px 0 rgba(14,156,142,.12), 0 8px 16px -12px rgba(14,156,142,.6); }
+      .sb-tab-on:before { background: #0E9C8E; border-color: #0E9C8E; }
+      html.dark-mode .sb-tab-on { background: rgba(63,224,198,.12); }
+      html.dark-mode .sb-tab:before { background: #0b2b2a; }
+      .sidebar-collapsed-nav .sb-items:before { display: none; }
+      .sidebar-collapsed-nav .sb-tab { margin-left: 0; width: 100% !important; padding: 8px 0; }
+      .sidebar-collapsed-nav .sb-tab:before { display: none; }
+      .sidebar-collapsed-nav .sb-sec { justify-content: center !important; }
       /* Sidebar collapsed: button text + section labels-ийг нуух */
       .sidebar-collapsed-nav button > span:not(:empty),
       .sidebar-collapsed-nav button > span.text-\\[10px\\] {
@@ -2869,101 +2886,101 @@ function AdminDashboard({ profile }) {
           {/* Nav */}
           <nav className={`flex-1 overflow-y-auto px-2 py-3 ${sidebarCollapsed ? "sidebar-collapsed-nav" : ""}`}>
             {!isMarketing && (
-            <SidebarSection label="Хяналт" icon={Eye} defaultOpen>
-              <SidebarTab active={view === "team"} onClick={() => { setView("team"); setSidebarOpen(false); }} icon={Users}>Баг</SidebarTab>
-              <SidebarTab active={view === "livemap"} onClick={() => { setView("livemap"); setSidebarOpen(false); }} icon={MapPin}>Газрын зураг</SidebarTab>
-              <SidebarTab active={view === "dashboard"} onClick={() => { setView("dashboard"); setSidebarOpen(false); }} icon={BarChart3}>Дашборд</SidebarTab>
-              <SidebarTab active={view === "announcements"} onClick={() => { setView("announcements"); setSidebarOpen(false); }} icon={Inbox}>Зарлал</SidebarTab>
-              <SidebarTab active={view === "calendar"} onClick={() => { setView("calendar"); setSidebarOpen(false); }} icon={Calendar}>Календар</SidebarTab>
+            <SidebarSection label="Хяналт" icon={Gauge} defaultOpen>
+              <SidebarTab active={view === "team"} onClick={() => { setView("team"); setSidebarOpen(false); }} icon={UsersRound}>Баг</SidebarTab>
+              <SidebarTab active={view === "livemap"} onClick={() => { setView("livemap"); setSidebarOpen(false); }} icon={MapIcon}>Газрын зураг</SidebarTab>
+              <SidebarTab active={view === "dashboard"} onClick={() => { setView("dashboard"); setSidebarOpen(false); }} icon={LayoutDashboard}>Дашборд</SidebarTab>
+              <SidebarTab active={view === "announcements"} onClick={() => { setView("announcements"); setSidebarOpen(false); }} icon={Megaphone}>Зарлал</SidebarTab>
+              <SidebarTab active={view === "calendar"} onClick={() => { setView("calendar"); setSidebarOpen(false); }} icon={CalendarDays}>Календар</SidebarTab>
               <SidebarTab active={view === "schedule"} onClick={() => { setView("schedule"); setSidebarOpen(false); }} icon={Clock}>Хуваарь</SidebarTab>
-              <SidebarTab active={view === "suggestions"} onClick={() => { setView("suggestions"); setSidebarOpen(false); }} icon={Inbox}>💡 Санал асуулга</SidebarTab>
-              {profile.role === "admin" && <SidebarTab active={view === "mgr-tasks"} onClick={() => { setView("mgr-tasks"); setSidebarOpen(false); }} icon={Send}>📌 Даалгавар өгөх</SidebarTab>}
-              {profile.role === "manager" && <SidebarTab active={view === "mgr-tasks"} onClick={() => { setView("mgr-tasks"); setSidebarOpen(false); }} icon={ClipboardCheck} badge={mgrTaskBadge} badgeColor="#d9423a">📌 Даалгавар</SidebarTab>}
-              {profile.role === "admin" && <SidebarTab active={view === "worklog"} onClick={() => { setView("worklog"); setSidebarOpen(false); }} icon={ClipboardCheck}>🛠 Хийгдсэн ажил</SidebarTab>}
-              <SidebarTab active={view === "wh-daily"} onClick={() => { setView("wh-daily"); setSidebarOpen(false); }} icon={Package}>📦 Агуулахын тайлан</SidebarTab>
+              <SidebarTab active={view === "suggestions"} onClick={() => { setView("suggestions"); setSidebarOpen(false); }} icon={Lightbulb}>Санал асуулга</SidebarTab>
+              {profile.role === "admin" && <SidebarTab active={view === "mgr-tasks"} onClick={() => { setView("mgr-tasks"); setSidebarOpen(false); }} icon={Send}>Даалгавар өгөх</SidebarTab>}
+              {profile.role === "manager" && <SidebarTab active={view === "mgr-tasks"} onClick={() => { setView("mgr-tasks"); setSidebarOpen(false); }} icon={ClipboardCheck} badge={mgrTaskBadge} badgeColor="#d9423a">Даалгавар</SidebarTab>}
+              {profile.role === "admin" && <SidebarTab active={view === "worklog"} onClick={() => { setView("worklog"); setSidebarOpen(false); }} icon={Wrench}>Хийгдсэн ажил</SidebarTab>}
+              <SidebarTab active={view === "wh-daily"} onClick={() => { setView("wh-daily"); setSidebarOpen(false); }} icon={ClipboardList}>Агуулахын тайлан</SidebarTab>
             </SidebarSection>
             )}
 
-            <SidebarSection label="Operator" icon={Headphones}>
-              <SidebarTab active={view === "callcenter"} onClick={() => { setView("callcenter"); setSidebarOpen(false); }} icon={Phone}>Дуудлага</SidebarTab>
+            <SidebarSection label="Operator" icon={Headset}>
+              <SidebarTab active={view === "callcenter"} onClick={() => { setView("callcenter"); setSidebarOpen(false); }} icon={PhoneCall}>Дуудлага</SidebarTab>
               {!isMarketing && (
                 <SidebarTab active={view === "operator-kpi"} onClick={() => { setView("operator-kpi"); setSidebarOpen(false); }} icon={TrendingUp}>Ажилчдын үзүүлэлт</SidebarTab>
               )}
               <SidebarTab active={view === "op-shift-report"} onClick={() => { setView("op-shift-report"); setSidebarOpen(false); }} icon={BarChart3}>Ээлжийн тайлан</SidebarTab>
-              <SidebarTab active={view === "op-cancelled"} onClick={() => { setView("op-cancelled"); setSidebarOpen(false); }} icon={Phone}>Цуцалсан дугаарууд</SidebarTab>
-              <SidebarTab active={view === "saved-phones"} onClick={() => { setView("saved-phones"); setSidebarOpen(false); }} icon={Phone}>💾 Хадгалсан дугаарууд</SidebarTab>
-              <SidebarTab active={view === "sales"} onClick={() => { setView("sales"); setSidebarOpen(false); }} icon={BarChart3}>Борлуулалт</SidebarTab>
-              <SidebarTab active={view === "fbpages"} onClick={() => { setView("fbpages"); setSidebarOpen(false); }} icon={Send}>FB Pages</SidebarTab>
+              <SidebarTab active={view === "op-cancelled"} onClick={() => { setView("op-cancelled"); setSidebarOpen(false); }} icon={PhoneOff}>Цуцалсан дугаарууд</SidebarTab>
+              <SidebarTab active={view === "saved-phones"} onClick={() => { setView("saved-phones"); setSidebarOpen(false); }} icon={Bookmark}>Хадгалсан дугаарууд</SidebarTab>
+              <SidebarTab active={view === "sales"} onClick={() => { setView("sales"); setSidebarOpen(false); }} icon={ShoppingCart}>Борлуулалт</SidebarTab>
+              <SidebarTab active={view === "fbpages"} onClick={() => { setView("fbpages"); setSidebarOpen(false); }} icon={Share2}>FB Pages</SidebarTab>
             </SidebarSection>
 
             {(profile.role === "admin" || profile.role === "manager" || profile.role === "marketing") && (
-              <SidebarSection label="Маркетинг" icon={TrendingUp}>
-                <SidebarTab active={view === "marketing"} onClick={() => { setView("marketing"); setSidebarOpen(false); }} icon={BarChart3}>📣 Маркетинг</SidebarTab>
-                <SidebarTab active={view === "mkt-board"} onClick={() => { setView("mkt-board"); setSidebarOpen(false); }} icon={Calendar}>📋 Маркетингийн самбар</SidebarTab>
-                {isMarketing && <SidebarTab active={view === "suggest"} onClick={() => { setView("suggest"); setSidebarOpen(false); }} icon={Send}>💡 Санал өгөх</SidebarTab>}
+              <SidebarSection label="Маркетинг" icon={Megaphone}>
+                <SidebarTab active={view === "marketing"} onClick={() => { setView("marketing"); setSidebarOpen(false); }} icon={Megaphone}>Маркетинг</SidebarTab>
+                <SidebarTab active={view === "mkt-board"} onClick={() => { setView("mkt-board"); setSidebarOpen(false); }} icon={Kanban}>Маркетингийн самбар</SidebarTab>
+                {isMarketing && <SidebarTab active={view === "suggest"} onClick={() => { setView("suggest"); setSidebarOpen(false); }} icon={Lightbulb}>Санал өгөх</SidebarTab>}
               </SidebarSection>
             )}
 
             <SidebarSection label="Delivery" icon={Truck}>
               {!isMarketing && (
-                <SidebarTab active={view === "delivery-dashboard"} onClick={() => { setView("delivery-dashboard"); setSidebarOpen(false); }} icon={BarChart3}>🚚 Хүргэлтийн самбар</SidebarTab>
+                <SidebarTab active={view === "delivery-dashboard"} onClick={() => { setView("delivery-dashboard"); setSidebarOpen(false); }} icon={Gauge}>Хүргэлтийн самбар</SidebarTab>
               )}
               <SidebarTab active={view === "orders"} onClick={() => { setView("orders"); setSidebarOpen(false); }} icon={ShoppingBag}>Захиалга</SidebarTab>
               {!isMarketing && (
                 <>
-                  <SidebarTab active={view === "locations"} onClick={() => { setView("locations"); setSidebarOpen(false); }} icon={MapPin}>📍 Байршил</SidebarTab>
-                  <SidebarTab active={view === "zones"} onClick={() => { setView("zones"); setSidebarOpen(false); }} icon={MapPin}>🗺 Хүргэлтийн бүс</SidebarTab>
+                  <SidebarTab active={view === "locations"} onClick={() => { setView("locations"); setSidebarOpen(false); }} icon={MapPin}>Байршил</SidebarTab>
+                  <SidebarTab active={view === "zones"} onClick={() => { setView("zones"); setSidebarOpen(false); }} icon={MapPinned}>Хүргэлтийн бүс</SidebarTab>
                 </>
               )}
               {(profile.role === "admin" || profile.role === "manager") && (
-                <SidebarTab active={view === "cancel-reasons"} onClick={() => { setView("cancel-reasons"); setSidebarOpen(false); }} icon={X}>🚫 Цуцлах шалтгаан</SidebarTab>
+                <SidebarTab active={view === "cancel-reasons"} onClick={() => { setView("cancel-reasons"); setSidebarOpen(false); }} icon={Ban}>Цуцлах шалтгаан</SidebarTab>
               )}
               {(profile.role === "admin" || profile.role === "manager") && (<>
-                <SidebarTab active={view === "cancel-report"} onClick={() => { setView("cancel-report"); setSidebarOpen(false); }} icon={Inbox}>📋 Цуцлалтын тайлан</SidebarTab>
-                <SidebarTab active={view === "address-report"} onClick={() => { setView("address-report"); setSidebarOpen(false); }} icon={MapPin}>📍 Хаягжилт</SidebarTab>
-                <SidebarTab active={view === "delivery-manual"} onClick={() => { setView("delivery-manual"); setSidebarOpen(false); }} icon={FileText}>📝 Гар тайлан</SidebarTab>
+                <SidebarTab active={view === "cancel-report"} onClick={() => { setView("cancel-report"); setSidebarOpen(false); }} icon={FileX}>Цуцлалтын тайлан</SidebarTab>
+                <SidebarTab active={view === "address-report"} onClick={() => { setView("address-report"); setSidebarOpen(false); }} icon={Signpost}>Хаягжилт</SidebarTab>
+                <SidebarTab active={view === "delivery-manual"} onClick={() => { setView("delivery-manual"); setSidebarOpen(false); }} icon={FilePen}>Гар тайлан</SidebarTab>
               </>)}
             </SidebarSection>
 
             {!isMarketing && (
-            <SidebarSection label="Finance" icon={DollarSign}>
-              <SidebarTab active={view === "settlement"} onClick={() => { setView("settlement"); setSidebarOpen(false); }} icon={ClipboardCheck}>Тооцоо тулгах</SidebarTab>
-              <SidebarTab active={view === "settlement-reports"} onClick={() => { setView("settlement-reports"); setSidebarOpen(false); }} icon={Inbox}>Тооцооний тайлан</SidebarTab>
-              <SidebarTab active={view === "sales-report"} onClick={() => { setView("sales-report"); setSidebarOpen(false); }} icon={TrendingUp}>Борлуулалтын тайлан</SidebarTab>
-              <SidebarTab active={view === "profit-calc"} onClick={() => { setView("profit-calc"); setSidebarOpen(false); }} icon={DollarSign}>💵 Ашгийн тооцоо</SidebarTab>
+            <SidebarSection label="Finance" icon={Wallet}>
+              <SidebarTab active={view === "settlement"} onClick={() => { setView("settlement"); setSidebarOpen(false); }} icon={Scale}>Тооцоо тулгах</SidebarTab>
+              <SidebarTab active={view === "settlement-reports"} onClick={() => { setView("settlement-reports"); setSidebarOpen(false); }} icon={Receipt}>Тооцооний тайлан</SidebarTab>
+              <SidebarTab active={view === "sales-report"} onClick={() => { setView("sales-report"); setSidebarOpen(false); }} icon={LineChartIcon}>Борлуулалтын тайлан</SidebarTab>
+              <SidebarTab active={view === "profit-calc"} onClick={() => { setView("profit-calc"); setSidebarOpen(false); }} icon={PiggyBank}>Ашгийн тооцоо</SidebarTab>
             </SidebarSection>
             )}
 
             <SidebarSection label="Агуулах" icon={Warehouse}>
               <SidebarTab active={view === "inventory"} onClick={() => { setView("inventory"); setSidebarOpen(false); }} icon={Package}>Бараа нөөц</SidebarTab>
-              <SidebarTab active={view === "supplier-orders"} onClick={() => { setView("supplier-orders"); setSidebarOpen(false); }} icon={ShoppingBag}>Захиалсан бараа</SidebarTab>
-              <SidebarTab active={view === "stock-prep"} onClick={() => { setView("stock-prep"); setSidebarOpen(false); }} icon={BarChart3}>Нөөц бэлдэлт</SidebarTab>
-              <SidebarTab active={view === "bundles"} onClick={() => { setView("bundles"); setSidebarOpen(false); }} icon={Package}>📦 Багцын бараа</SidebarTab>
+              <SidebarTab active={view === "supplier-orders"} onClick={() => { setView("supplier-orders"); setSidebarOpen(false); }} icon={PackagePlus}>Захиалсан бараа</SidebarTab>
+              <SidebarTab active={view === "stock-prep"} onClick={() => { setView("stock-prep"); setSidebarOpen(false); }} icon={PackageSearch}>Нөөц бэлдэлт</SidebarTab>
+              <SidebarTab active={view === "bundles"} onClick={() => { setView("bundles"); setSidebarOpen(false); }} icon={Boxes}>Багцын бараа</SidebarTab>
               {!isMarketing && (
                 <>
-                  <SidebarTab active={view === "warehouses"} onClick={() => { setView("warehouses"); setSidebarOpen(false); }} icon={Package}>Агуулах</SidebarTab>
-                  <SidebarTab active={view === "transfers"} onClick={() => { setView("transfers"); setSidebarOpen(false); }} icon={Send}>Бараа хүсэлт</SidebarTab>
-                  <SidebarTab active={view === "stockcount"} onClick={() => { setView("stockcount"); setSidebarOpen(false); }} icon={ClipboardCheck}>Тооллого</SidebarTab>
-                  <SidebarTab active={view === "movements"} onClick={() => { setView("movements"); setSidebarOpen(false); }} icon={Send}>Барааны хөдөлгөөн</SidebarTab>
+                  <SidebarTab active={view === "warehouses"} onClick={() => { setView("warehouses"); setSidebarOpen(false); }} icon={Warehouse}>Агуулах</SidebarTab>
+                  <SidebarTab active={view === "transfers"} onClick={() => { setView("transfers"); setSidebarOpen(false); }} icon={ArrowLeftRight}>Бараа хүсэлт</SidebarTab>
+                  <SidebarTab active={view === "stockcount"} onClick={() => { setView("stockcount"); setSidebarOpen(false); }} icon={ListChecks}>Тооллого</SidebarTab>
+                  <SidebarTab active={view === "movements"} onClick={() => { setView("movements"); setSidebarOpen(false); }} icon={History}>Барааны хөдөлгөөн</SidebarTab>
                 </>
               )}
             </SidebarSection>
 
             {!isMarketing && (
             <SidebarSection label="Ажилтнууд" icon={Users}>
-              <SidebarTab active={view === "departments"} onClick={() => { setView("departments"); setSidebarOpen(false); }} icon={Users}>Хэлтсүүд</SidebarTab>
+              <SidebarTab active={view === "departments"} onClick={() => { setView("departments"); setSidebarOpen(false); }} icon={Network}>Хэлтсүүд</SidebarTab>
               <SidebarTab active={view === "managers"} onClick={() => { setView("managers"); setSidebarOpen(false); }} icon={ShieldCheck}>Ахлагчид</SidebarTab>
-              <SidebarTab active={view === "sites"} onClick={() => { setView("sites"); setSidebarOpen(false); }} icon={MapPin}>Байрууд</SidebarTab>
+              <SidebarTab active={view === "sites"} onClick={() => { setView("sites"); setSidebarOpen(false); }} icon={Building2}>Байрууд</SidebarTab>
             </SidebarSection>
             )}
 
             {!isMarketing && (
             <SidebarSection label="Хүсэлтүүд" icon={Inbox}>
               <SidebarTab active={view === "approvals"} onClick={() => { setView("approvals"); setSidebarOpen(false); }} icon={Inbox} badge={pendingApprovals.length}>Хүсэлт</SidebarTab>
-              <SidebarTab active={view === "leaves"} onClick={() => { setView("leaves"); setSidebarOpen(false); }} icon={Calendar} badge={leaves.filter(l => l.status === "pending").length}>Чөлөө</SidebarTab>
-              <SidebarTab active={view === "ledger"} onClick={() => { setView("ledger"); setSidebarOpen(false); }} icon={Calendar}>Тэмдэглэл</SidebarTab>
+              <SidebarTab active={view === "leaves"} onClick={() => { setView("leaves"); setSidebarOpen(false); }} icon={CalendarOff} badge={leaves.filter(l => l.status === "pending").length}>Чөлөө</SidebarTab>
+              <SidebarTab active={view === "ledger"} onClick={() => { setView("ledger"); setSidebarOpen(false); }} icon={NotebookPen}>Тэмдэглэл</SidebarTab>
               {profile.role === "admin" && (
-                <SidebarTab active={view === "server-warning"} onClick={() => { setView("server-warning"); setSidebarOpen(false); }} icon={AlertCircle}>🛑 Server Warning</SidebarTab>
+                <SidebarTab active={view === "server-warning"} onClick={() => { setView("server-warning"); setSidebarOpen(false); }} icon={ServerCrash}>Server Warning</SidebarTab>
               )}
             </SidebarSection>
             )}
@@ -7343,16 +7360,15 @@ function sectionGradient(label) {
 function SidebarTab({ active, onClick, icon: Icon, badge, badgeColor, children }) {
   return (
     <button onClick={onClick}
-      className={`press-btn w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-sm transition-all ${active ? "" : ""}`}
+      className={`press-btn sb-tab w-full flex items-center gap-2 text-sm transition-all ${active ? "sb-tab-on" : ""}`}
       style={{
         fontFamily: FS,
-        background: active ? T.highlightSoft : "transparent",
         color: active ? T.highlight : T.inkSoft,
-        fontWeight: active ? 500 : 400,
+        fontWeight: active ? 600 : 400,
         textAlign: "left",
       }}>
-      <Icon size={15} strokeWidth={2} style={{ color: active ? T.highlight : T.muted, flexShrink: 0 }} />
-      <span className="flex-1 truncate">{children}</span>
+      {Icon && <Icon size={14} strokeWidth={2} style={{ color: active ? T.highlight : T.mutedSoft, flexShrink: 0 }} />}
+      <span className="flex-1 truncate" style={{ fontSize: 13 }}>{children}</span>
       {badge > 0 && (
         <span style={{
           background: badgeColor || T.highlight,
@@ -7411,33 +7427,33 @@ function SidebarSection({ label, icon: Icon, children, defaultOpen = false }) {
   };
 
   return (
-    <div className="mb-4">
+    <div className="mb-1">
       {label && (
         <button
           onClick={toggle}
-          className="press-btn w-full flex items-center justify-between px-3 mb-1.5 hover:opacity-70 transition-opacity group"
-          style={{ fontFamily: FS, color: T.mutedSoft }}>
-          <span className="flex items-center gap-2">
+          className={`press-btn sb-sec w-full flex items-center justify-between transition-colors ${open ? "sb-sec-open" : ""}`}
+          style={{ fontFamily: FS, color: open ? T.ink : T.muted }}>
+          <span className="flex items-center gap-2.5 min-w-0">
             {Icon && (
-              <span style={{
+              <span className="sb-tile" style={{
                 background: sectionGradient(label),
-                width: 24, height: 24, borderRadius: 7,
+                width: 22, height: 22, borderRadius: 7,
                 display: "grid", placeItems: "center", flexShrink: 0,
-                boxShadow: "0 2px 6px -2px rgba(0,0,0,0.25)",
+                boxShadow: "0 2px 6px -2px rgba(0,0,0,0.3)",
               }}>
-                <Icon size={13} strokeWidth={2.2} style={{ color: "#fff" }} />
+                <Icon size={12} strokeWidth={2.2} style={{ color: "#fff" }} />
               </span>
             )}
-            <span className="text-[10px] uppercase tracking-[0.15em] font-medium">
+            <span className="truncate" style={{ fontSize: 12.5, fontWeight: open ? 600 : 500 }}>
               {label}
             </span>
           </span>
           {open
-            ? <ChevronDown size={11} style={{ color: T.mutedSoft }} />
-            : <ChevronRight size={11} style={{ color: T.mutedSoft }} />}
+            ? <ChevronDown size={11} style={{ color: T.mutedSoft, flexShrink: 0 }} />
+            : <ChevronRight size={11} style={{ color: T.mutedSoft, flexShrink: 0 }} />}
         </button>
       )}
-      {open && <div className="space-y-0.5">{children}</div>}
+      {open && <div className="sb-items">{children}</div>}
     </div>
   );
 }
