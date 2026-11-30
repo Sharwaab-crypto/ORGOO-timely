@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.11.29-team-menu-fix";
+const BUILD_VERSION = "v2026.11.30-repeat-fix";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -15524,7 +15524,18 @@ const REPEAT_STATUS_META = [
 function RepeatBreakdownPopup({ title, calls, onClose }) {
   const [openSt, setOpenSt] = useState(null);
   const total = calls.length;
-  const groups = REPEAT_STATUS_META.map(([st, label, color]) => ({ st, label, color, list: calls.filter((c) => c.call_status === st) }));
+  // 🔁 Төлвийг тэмдэглэлээс уншина: "Устгах" эсвэл захиалга цуцлагдахад мөрийн call_status бүгд "cancelled" болдог тул
+  //    call_status-оор тоолбол цуцлалт бодитоос их гарна. Тэмдэглэлийн "[...]" tag нь залгах мөчид тавьсан төлөв.
+  const repStatusOf = (c) => {
+    const n = c.notes || "";
+    if (n.startsWith("[ЦУЦАЛСАН]")) return "cancelled";
+    if (n.startsWith("[Дуудаад авахгүй]")) return "no_answer";
+    if (n.startsWith("[Холбогдох боломжгүй]")) return "unreachable";
+    if (n.startsWith("[Эргэн холбогдох]")) return "callback";
+    if (n.includes("[💬 Чатаар захиалга]") || n.includes("[📞 Залгаж захиалга]")) return "ordered";
+    return c.call_status;
+  };
+  const groups = REPEAT_STATUS_META.map(([st, label, color]) => { const list = calls.filter((c) => repStatusOf(c) === st); return { st, label, color, list, phones: new Set(list.map((c) => c.phone)).size }; });
   const fmtT = (t) => { try { const d = new Date(t); return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; } catch { return ""; } };
   return createPortal(
     <div className="fixed inset-0 z-[80] flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.5)" }} onClick={onClose}>
@@ -15542,6 +15553,7 @@ function RepeatBreakdownPopup({ title, calls, onClose }) {
               <button type="button" onClick={() => setOpenSt(openSt === g.st ? null : g.st)} className="w-full flex items-center gap-2 px-3 py-2.5 text-left">
                 <span style={{ color: g.color, fontFamily: FS, fontWeight: 600 }} className="text-xs flex-1">{g.label}</span>
                 <span style={{ color: T.muted, fontFamily: FM }} className="text-[10px]">{total ? Math.round((g.list.length / total) * 100) : 0}%</span>
+                {g.phones !== g.list.length && <span style={{ color: T.muted, fontFamily: FM }} className="text-[10px]">{g.phones} дугаар</span>}
                 <span style={{ color: g.color, fontFamily: FD, fontWeight: 800 }} className="text-lg tabular-nums">{g.list.length}</span>
                 <span style={{ color: T.muted }} className="text-[10px]">{g.list.length > 0 ? (openSt === g.st ? "▲" : "▼") : ""}</span>
               </button>
