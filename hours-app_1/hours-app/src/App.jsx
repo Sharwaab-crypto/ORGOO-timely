@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.12.07-cc-mainstock2";
+const BUILD_VERSION = "v2026.12.07-cc-mainstock3";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -27945,24 +27945,6 @@ function CallReceiveModal({ products, profile, initialPhone, initialName, initia
   // 🆕 Картын popup-тай адил: барааны тэмдэглэл + нийт нөөц + агуулах задаргаа
   const [pdProductInfo, setPdProductInfo] = useState(null); // { product, totalStock }
   const [pdStockPopup, setPdStockPopup] = useState(null); // { product, stocks }
-  // 🏬 Төв (үндсэн) агуулахын үлдэгдэл — барааны карт дээр жижиг badge-ээр харуулна
-  const [mainStock, setMainStock] = useState(null); // { [productId]: qty }
-  useEffect(() => {
-    let dead = false;
-    (async () => {
-      try {
-        const { data: whs } = await supabase.from("inv_warehouses").select("id").eq("type", "main");
-        const ids = (whs || []).map((w) => w.id);
-        if (!ids.length) { if (!dead) setMainStock({}); return; }
-        const { data: stk } = await supabase.from("inv_stock").select("product_id, quantity").in("warehouse_id", ids);
-        if (dead) return;
-        const m = {};
-        (stk || []).forEach((r) => { m[r.product_id] = (m[r.product_id] || 0) + Number(r.quantity || 0); });
-        setMainStock(m);
-      } catch (e) { console.error("main stock:", e); if (!dead) setMainStock({}); }
-    })();
-    return () => { dead = true; };
-  }, []);
 
   // Popup нээгдэх үед барааны description + total stock татах (картын логиктой ижил)
   useEffect(() => {
@@ -28543,17 +28525,6 @@ function CallReceiveModal({ products, profile, initialPhone, initialName, initia
                             className="text-[9px] px-1.5 py-0.5 rounded press-btn hover:opacity-80">
                             Тайлбар
                           </button>
-                          {mainStock && (() => {
-                            const q = mainStock[p.id] || 0;
-                            const col = q <= 0 ? "#dc2626" : q < 5 ? "#d97706" : "#0a645c";
-                            const bg = q <= 0 ? "rgba(220,38,38,.10)" : q < 5 ? "rgba(217,119,6,.12)" : "rgba(14,156,142,.10)";
-                            return (
-                              <span title="Төв агуулахын үлдэгдэл" style={{ background: bg, color: col, fontFamily: FS, fontWeight: 700, marginLeft: "auto" }}
-                                className="text-[9px] px-1.5 py-0.5 rounded tabular-nums whitespace-nowrap">
-                                🏬 {q}
-                              </span>
-                            );
-                          })()}
                         </div>
 
                         {/* Image — Click to add */}
