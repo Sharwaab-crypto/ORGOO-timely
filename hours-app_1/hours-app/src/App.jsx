@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.12.07-cc-mainstock3";
+const BUILD_VERSION = "v2026.12.07-transfer-wh-filter";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -12859,6 +12859,8 @@ function TransferRequestsView({ profile }) {
   const [filter, setFilter] = useState("pending");
   const [empFilter, setEmpFilter] = useState("all"); // 🆕 Ажилтнаар шүүх
   const [monthFilter, setMonthFilter] = useState("all"); // 🆕 Он-сараар шүүх (YYYY-MM)
+  const [fromFilter, setFromFilter] = useState("all"); // 🆕 Хаанаас (агуулах)
+  const [toFilter, setToFilter] = useState("all"); // 🆕 Хаашаа (агуулах)
   const [editedQty, setEditedQty] = useState({}); // Засагдсан тоо: { itemId: quantity }
   const [approving, setApproving] = useState(false); // 🆕 Давхар батлахаас сэргийлэх
 
@@ -13026,7 +13028,7 @@ function TransferRequestsView({ profile }) {
 
   const [reqPage, setReqPage] = useState(1);
   const RPAGE = 30;
-  useEffect(() => { setReqPage(1); }, [filter, empFilter, monthFilter]);
+  useEffect(() => { setReqPage(1); }, [filter, empFilter, monthFilter, fromFilter, toFilter]);
 
   // Filter
   let filtered = filter === "all" ? requests : requests.filter((r) => r.status === filter);
@@ -13034,6 +13036,9 @@ function TransferRequestsView({ profile }) {
   if (empFilter !== "all") {
     filtered = filtered.filter((r) => r.requester_id === empFilter);
   }
+  // 🆕 Хаанаас → хаашаа шүүх
+  if (fromFilter !== "all") filtered = filtered.filter((r) => r.from_warehouse_id === fromFilter);
+  if (toFilter !== "all") filtered = filtered.filter((r) => r.to_warehouse_id === toFilter);
   // 🆕 Он-сараар шүүх
   if (monthFilter !== "all") {
     filtered = filtered.filter((r) => {
@@ -13296,8 +13301,24 @@ function TransferRequestsView({ profile }) {
             const d = new Date(r.created_at);
             return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
           }).filter(Boolean))].sort((a, b) => b.localeCompare(a));
+          // Хаанаас / хаашаа — хүсэлтүүдэд орсон агуулахууд
+          const whName = (id) => warehouses.find((w) => w.id === id)?.name || "—";
+          const fromOptions = [...new Set(requests.map((r) => r.from_warehouse_id).filter(Boolean))].map((id) => ({ id, name: whName(id) })).sort((a, b) => a.name.localeCompare(b.name));
+          const toOptions = [...new Set(requests.map((r) => r.to_warehouse_id).filter(Boolean))].map((id) => ({ id, name: whName(id) })).sort((a, b) => a.name.localeCompare(b.name));
+          const selStyle = { background: T.surfaceAlt, color: T.ink, fontFamily: FS, border: `1px solid ${T.border}`, maxWidth: 180 };
           return (
             <>
+              <select value={fromFilter} onChange={(e) => setFromFilter(e.target.value)}
+                className="px-2 py-1.5 rounded-lg text-xs outline-none" style={selStyle} title="Хаанаас">
+                <option value="all">📤 Хаанаас: бүгд</option>
+                {fromOptions.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+              </select>
+              <span style={{ color: T.muted }} className="text-xs">→</span>
+              <select value={toFilter} onChange={(e) => setToFilter(e.target.value)}
+                className="px-2 py-1.5 rounded-lg text-xs outline-none" style={selStyle} title="Хаашаа">
+                <option value="all">📥 Хаашаа: бүгд</option>
+                {toOptions.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+              </select>
               <select value={empFilter} onChange={(e) => setEmpFilter(e.target.value)}
                 className="px-2 py-1.5 rounded-lg text-xs outline-none"
                 style={{ background: T.surfaceAlt, color: T.ink, fontFamily: FS, border: `1px solid ${T.border}` }}>
@@ -13310,8 +13331,8 @@ function TransferRequestsView({ profile }) {
                 <option value="all">🗓 Бүх сар</option>
                 {months.map((m) => <option key={m} value={m}>{m}</option>)}
               </select>
-              {(empFilter !== "all" || monthFilter !== "all") && (
-                <button onClick={() => { setEmpFilter("all"); setMonthFilter("all"); }}
+              {(empFilter !== "all" || monthFilter !== "all" || fromFilter !== "all" || toFilter !== "all") && (
+                <button onClick={() => { setEmpFilter("all"); setMonthFilter("all"); setFromFilter("all"); setToFilter("all"); }}
                   className="press-btn px-2 py-1.5 rounded-lg text-xs"
                   style={{ background: T.errSoft, color: T.err, fontFamily: FS }}>
                   ✕ Цэвэрлэх
