@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.11.30-repeat-fix";
+const BUILD_VERSION = "v2026.12.07-delivery-lead";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -2068,6 +2068,9 @@ async function stampSettlementOrders(settlementId, fallbackRows) {
 function AdminDashboard({ profile }) {
   // 🎯 Marketing role — зөвхөн зарим view-руу хандана
   const isMarketing = profile.role === "marketing";
+  // 🚚 Хүргэлтийн ахлах — Ахлагч (manager) эрхтэй ижил, гэхдээ зөвхөн Delivery + Агуулах хэсгүүдийг харна
+  const isDeliveryLead = profile.role === "manager" && profile.sub_role === "delivery_lead";
+  const deliveryLeadViews = ["delivery-dashboard", "orders", "locations", "zones", "cancel-reasons", "cancel-report", "address-report", "delivery-manual", "inventory", "supplier-orders", "stock-prep", "bundles", "warehouses", "transfers", "stockcount", "movements"];
   const marketingAllowedViews = ["callcenter", "sales", "fbpages", "orders", "inventory", "stock-prep", "marketing", "mkt-board", "suggest"]; // 📊 Нөөц бэлдэлт — маркетингд ч
 
   const [view, setView] = useState(() => {
@@ -2077,8 +2080,9 @@ function AdminDashboard({ profile }) {
       if (isMarketing && !marketingAllowedViews.includes(saved)) {
         return "callcenter"; // marketing-ийн анхдагч view
       }
+      if (isDeliveryLead && !deliveryLeadViews.includes(saved)) return "delivery-dashboard";
       return saved;
-    } catch { return isMarketing ? "callcenter" : "dashboard"; }
+    } catch { return isMarketing ? "callcenter" : isDeliveryLead ? "delivery-dashboard" : "dashboard"; }
   });
 
   // Save view to localStorage
@@ -2293,6 +2297,12 @@ function AdminDashboard({ profile }) {
           throw new Error(detail);
         }
         if (data?.error) throw new Error(data.error);
+        // 🚚 sub_role (Хүргэлтийн ахлах) — create-employee функц энэ талбарыг мэдэхгүй тул үүссэний дараа тусад нь бичнэ
+        if (formData.sub_role) {
+          const newId = data?.id || data?.user?.id || data?.user_id || null;
+          const q = supabase.from("profiles").update({ sub_role: formData.sub_role });
+          await (newId ? q.eq("id", newId) : q.eq("email", formData.email));
+        }
 
         setFormMode(null); setFormEmp(null);
         setFeedback({ type: "success", msg: "Ажилтан нэмэгдлээ" });
@@ -2305,6 +2315,7 @@ function AdminDashboard({ profile }) {
       const profileData = {
         id: userId,
         role: formData.role || "employee",
+        sub_role: formData.sub_role ?? null, // 🚚 Хүргэлтийн ахлах
         name: formData.name,
         job_title: formData.job_title,
         hourly_rate: formData.hourly_rate,
@@ -2885,7 +2896,7 @@ function AdminDashboard({ profile }) {
 
           {/* Nav */}
           <nav className={`flex-1 overflow-y-auto px-2 py-3 ${sidebarCollapsed ? "sidebar-collapsed-nav" : ""}`}>
-            {!isMarketing && (
+            {!isMarketing && !isDeliveryLead && (
             <SidebarSection label="Хяналт" icon={Gauge} defaultOpen>
               <SidebarTab active={view === "team"} onClick={() => { setView("team"); setSidebarOpen(false); }} icon={UsersRound}>Баг</SidebarTab>
               <SidebarTab active={view === "livemap"} onClick={() => { setView("livemap"); setSidebarOpen(false); }} icon={MapIcon}>Газрын зураг</SidebarTab>
@@ -2901,6 +2912,7 @@ function AdminDashboard({ profile }) {
             </SidebarSection>
             )}
 
+            {!isDeliveryLead && (
             <SidebarSection label="Operator" icon={Headset}>
               <SidebarTab active={view === "callcenter"} onClick={() => { setView("callcenter"); setSidebarOpen(false); }} icon={PhoneCall}>Дуудлага</SidebarTab>
               {!isMarketing && (
@@ -2912,8 +2924,9 @@ function AdminDashboard({ profile }) {
               <SidebarTab active={view === "sales"} onClick={() => { setView("sales"); setSidebarOpen(false); }} icon={ShoppingCart}>Борлуулалт</SidebarTab>
               <SidebarTab active={view === "fbpages"} onClick={() => { setView("fbpages"); setSidebarOpen(false); }} icon={Share2}>FB Pages</SidebarTab>
             </SidebarSection>
+            )}
 
-            {(profile.role === "admin" || profile.role === "manager" || profile.role === "marketing") && (
+            {(profile.role === "admin" || profile.role === "manager" || profile.role === "marketing") && !isDeliveryLead && (
               <SidebarSection label="Маркетинг" icon={Megaphone}>
                 <SidebarTab active={view === "marketing"} onClick={() => { setView("marketing"); setSidebarOpen(false); }} icon={Megaphone}>Маркетинг</SidebarTab>
                 <SidebarTab active={view === "mkt-board"} onClick={() => { setView("mkt-board"); setSidebarOpen(false); }} icon={Kanban}>Маркетингийн самбар</SidebarTab>
@@ -2942,7 +2955,7 @@ function AdminDashboard({ profile }) {
               </>)}
             </SidebarSection>
 
-            {!isMarketing && (
+            {!isMarketing && !isDeliveryLead && (
             <SidebarSection label="Finance" icon={Wallet}>
               <SidebarTab active={view === "settlement"} onClick={() => { setView("settlement"); setSidebarOpen(false); }} icon={Scale}>Тооцоо тулгах</SidebarTab>
               <SidebarTab active={view === "settlement-reports"} onClick={() => { setView("settlement-reports"); setSidebarOpen(false); }} icon={Receipt}>Тооцооний тайлан</SidebarTab>
@@ -2966,7 +2979,7 @@ function AdminDashboard({ profile }) {
               )}
             </SidebarSection>
 
-            {!isMarketing && (
+            {!isMarketing && !isDeliveryLead && (
             <SidebarSection label="Ажилтнууд" icon={Users}>
               <SidebarTab active={view === "departments"} onClick={() => { setView("departments"); setSidebarOpen(false); }} icon={Network}>Хэлтсүүд</SidebarTab>
               <SidebarTab active={view === "managers"} onClick={() => { setView("managers"); setSidebarOpen(false); }} icon={ShieldCheck}>Ахлагчид</SidebarTab>
@@ -2974,7 +2987,7 @@ function AdminDashboard({ profile }) {
             </SidebarSection>
             )}
 
-            {!isMarketing && (
+            {!isMarketing && !isDeliveryLead && (
             <SidebarSection label="Хүсэлтүүд" icon={Inbox}>
               <SidebarTab active={view === "approvals"} onClick={() => { setView("approvals"); setSidebarOpen(false); }} icon={Inbox} badge={pendingApprovals.length}>Хүсэлт</SidebarTab>
               <SidebarTab active={view === "leaves"} onClick={() => { setView("leaves"); setSidebarOpen(false); }} icon={CalendarOff} badge={leaves.filter(l => l.status === "pending").length}>Чөлөө</SidebarTab>
@@ -2999,7 +3012,7 @@ function AdminDashboard({ profile }) {
                       {profile.name}
                     </div>
                     <div style={{ color: T.muted, fontFamily: FS }} className="text-[10px] uppercase tracking-wider">
-                      {profile.role === "manager" ? "Ахлагч" : profile.role === "marketing" ? "Маркетинг" : "Админ"}
+                      {isDeliveryLead ? "Хүргэлтийн ахлах" : profile.role === "manager" ? "Ахлагч" : profile.role === "marketing" ? "Маркетинг" : "Админ"}
                     </div>
                   </div>
                   <DarkModeToggle />
@@ -5341,7 +5354,7 @@ function EmployeeFormModal({ mode, employee, sites = [], assignedSiteIds = [], d
   const [password, setPassword] = useState("");
   const [jobTitle, setJobTitle] = useState(employee?.job_title || "");
   const [rate, setRate] = useState(employee?.hourly_rate ? String(employee.hourly_rate) : "");
-  const [role, setRole] = useState(employee?.role || "employee"); // employee | manager
+  const [role, setRole] = useState(employee?.sub_role === "delivery_lead" ? "delivery_lead" : (employee?.role || "employee")); // employee | manager | delivery_lead (= manager + sub_role)
   const [departmentId, setDepartmentId] = useState(employee?.department_id || "");
   const [fbPageIds, setFbPageIds] = useState(employee?.fb_page_ids || []); // 🏪 Merchant-руу FB Page-уудын ID
 
@@ -5416,10 +5429,12 @@ function EmployeeFormModal({ mode, employee, sites = [], assignedSiteIds = [], d
     }
     const formData = {
       email: email.trim(), name: name.trim(),
-      role, // employee | manager
+      role: role === "delivery_lead" ? "manager" : role, // employee | manager
+      sub_role: role === "delivery_lead" ? "delivery_lead" : null,
       department_id: departmentId || null,
       job_title: jobTitle.trim() || (
-        role === "manager" ? "Ахлагч"
+        role === "delivery_lead" ? "Хүргэлтийн ахлах"
+        : role === "manager" ? "Ахлагч"
         : role === "operator" ? "Оператор"
         : role === "driver" ? "Delivery"
         : role === "marketing" ? "Маркетинг"
@@ -5487,6 +5502,14 @@ function EmployeeFormModal({ mode, employee, sites = [], assignedSiteIds = [], d
                          borderColor: role === "manager" ? T.ink : T.border, fontFamily: FM }}
                 className="px-2 py-2 text-[9px] uppercase tracking-[0.15em] border rounded-lg hover:opacity-80 flex items-center justify-center gap-1">
                 ⭐ Ахлагч
+              </button>
+              <button onClick={() => setRole("delivery_lead")}
+                style={{ background: role === "delivery_lead" ? "#0E9C8E" : "transparent",
+                         color: role === "delivery_lead" ? "white" : T.ink,
+                         borderColor: role === "delivery_lead" ? "#0E9C8E" : T.border, fontFamily: FM }}
+                className="px-2 py-2 text-[9px] uppercase tracking-[0.15em] border rounded-lg hover:opacity-80 flex items-center justify-center gap-1"
+                title="Ахлагчийн эрхтэй ижил · зөвхөн Delivery + Агуулах хэсгүүд">
+                🚚 Хүргэлтийн ахлах
               </button>
               <button onClick={() => setRole("operator")}
                 style={{ background: role === "operator" ? "#9333ea" : "transparent",
