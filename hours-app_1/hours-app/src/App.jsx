@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.12.07-cc-mainstock";
+const BUILD_VERSION = "v2026.12.07-cc-mainstock2";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -26808,6 +26808,24 @@ function SimpleCallModal({ products = [], profile, onSave, onClose }) {
     return () => { cancelled = true; };
   }, []);
 
+  // 🏬 Төв (үндсэн) агуулахын үлдэгдэл — карт дээр тусдаа badge
+  const [mainStockByProduct, setMainStockByProduct] = useState(null);
+  useEffect(() => {
+    let dead = false;
+    (async () => {
+      try {
+        const { data: whs } = await supabase.from("inv_warehouses").select("id").eq("type", "main");
+        const ids = (whs || []).map((w) => w.id);
+        if (!ids.length) { if (!dead) setMainStockByProduct({}); return; }
+        const { data: stk } = await supabase.from("inv_stock").select("product_id, quantity").in("warehouse_id", ids);
+        if (dead) return;
+        const m = {};
+        (stk || []).forEach((r) => { m[r.product_id] = (m[r.product_id] || 0) + Number(r.quantity || 0); });
+        setMainStockByProduct(m);
+      } catch (e) { console.error("[main stock]", e); if (!dead) setMainStockByProduct({}); }
+    })();
+    return () => { dead = true; };
+  }, []);
   // ЖИНХЭНЭ үлдэгдэл — inv_stock-аас бараа бүрийн нийлбэр (inv_products.stock хуучирсан тул)
   useEffect(() => {
     let cancelled = false;
@@ -27306,6 +27324,17 @@ function SimpleCallModal({ products = [], profile, onSave, onClose }) {
                                 className="text-[9px] px-1.5 py-0.5 rounded tabular-nums">
                                 📦 {Number(realStockByProduct[p.id] ?? p.stock ?? 0)}
                               </span>
+                              {mainStockByProduct && (() => {
+                                const q = mainStockByProduct[p.id] || 0;
+                                const col = q <= 0 ? "#dc2626" : q < 5 ? "#d97706" : "#0a645c";
+                                const bg = q <= 0 ? "rgba(220,38,38,.10)" : q < 5 ? "rgba(217,119,6,.12)" : "rgba(14,156,142,.12)";
+                                return (
+                                  <span title="Төв агуулахын үлдэгдэл" style={{ background: bg, color: col, fontFamily: FD, fontWeight: 700 }}
+                                    className="text-[9px] px-1.5 py-0.5 rounded tabular-nums">
+                                    🏬 {q}
+                                  </span>
+                                );
+                              })()}
                               {pendingQtyByProduct[p.id] > 0 && (
                                 <span
                                   title="Захиалга болсон ч хүргэгдээгүй тоо"
