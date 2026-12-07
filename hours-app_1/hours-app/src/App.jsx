@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.12.07-transfer-wh-filter";
+const BUILD_VERSION = "v2026.12.07-map-issue";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -29722,6 +29722,20 @@ function OrderCard({ order, items = [], compact = false, index = 0, onClick, onE
               <span>{order.delivery_address}</span>
             </div>
           )}
+          {order.issue_note && (
+            <div className="text-[11px] mt-1 px-2 py-1 rounded-lg inline-flex items-start gap-1"
+              style={{ background: "rgba(220,38,38,0.10)", color: "#B91C1C", border: "1px solid rgba(220,38,38,0.35)", fontFamily: FS, fontWeight: 600 }}>
+              <span>⚠</span>
+              <span>
+                <span style={{ color: "#991B1B", fontWeight: 700 }}>
+                  {(drivers.find((d) => d.id === order.issue_by) || {}).name || "Асуудал"}
+                  {order.issue_at ? ` · ${new Date(order.issue_at).toLocaleString("mn-MN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : ""}
+                  {": "}
+                </span>
+                {order.issue_note}
+              </span>
+            </div>
+          )}
           {order.is_unknown && order.unknown_note && (
             <div className="text-[11px] mt-1 px-2 py-1 rounded-lg inline-flex items-start gap-1"
               style={{ background: "rgba(245,158,11,0.12)", color: "#B45309", border: "1px solid rgba(245,158,11,0.4)", fontFamily: FS, fontWeight: 600 }}>
@@ -31720,6 +31734,7 @@ function OrdersMapView({ orders, drivers, onOrderClick, items = {}, profileId = 
               📞 <a href="tel:${o.customer_phone || ''}" style="color:#3b82f6;text-decoration:none;font-weight:600;">${o.customer_phone || "—"}</a>
             </div>
             ${o.delivery_address ? `<div style="color:#475569;font-size:11px;margin-bottom:8px;display:flex;gap:5px;line-height:1.4;">📍 <span>${esc(o.delivery_address)}</span></div>` : ""}
+            ${o.issue_note ? `<div style="background:rgba(220,38,38,0.10);color:#B91C1C;border:1px solid rgba(220,38,38,0.35);font-size:11px;font-weight:600;border-radius:8px;padding:4px 8px;margin-bottom:8px;line-height:1.35;">⚠ Асуудал${o.issue_at ? ` · ${new Date(o.issue_at).toLocaleString("mn-MN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : ""}: ${esc(o.issue_note)}</div>` : ""}
             ${o.is_unknown && o.unknown_note ? `<div style="background:rgba(245,158,11,0.12);color:#B45309;border:1px solid rgba(245,158,11,0.4);font-size:11px;font-weight:600;border-radius:8px;padding:4px 8px;margin-bottom:8px;">❓💬 <b>${(o.unknown_note_by || o.unknown_note_at) ? esc(((drivers || []).find((dd) => dd.id === o.unknown_note_by) || {}).name || "Жолооч") + (o.unknown_note_at ? " · " + new Date(o.unknown_note_at).toLocaleString("mn-MN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "") + ": " : ""}</b>${esc(o.unknown_note)}</div>` : ""}
             ${(items[o.id] && items[o.id].length)
               ? `<div style="background:#f1f5f9;border-radius:8px;padding:${compact ? "5px 7px" : "7px 9px"};margin-bottom:${compact ? 6 : 8}px;${compact ? "max-height:92px;overflow-y:auto;" : ""}">
@@ -31746,6 +31761,9 @@ function OrdersMapView({ orders, drivers, onOrderClick, items = {}, profileId = 
             ${(onDeliver && profileId && o.driver_id === profileId && o.status !== "delivered" && o.status !== "cancelled")
               ? `<button class="map-deliver-btn" data-order-id="${o.id}" style="width:100%;padding:${compact ? "6px" : "8px"};background:linear-gradient(135deg,#10B981,#059669);color:white;border:none;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;margin-bottom:6px;box-shadow:0 2px 6px rgba(16,185,129,0.3);">✓ Хүргэгдсэн</button>`
               : ""}
+            ${(o.status !== "delivered" && o.status !== "cancelled")
+              ? `<button class="map-issue-btn" data-order-id="${o.id}" style="width:100%;padding:${compact ? "6px" : "8px"};background:#fff;color:#B91C1C;border:1px solid rgba(220,38,38,0.45);border-radius:8px;font-size:${compact ? "11px" : "12px"};font-weight:700;cursor:pointer;margin-bottom:6px;">⚠ ${o.issue_note ? "Асуудал засах" : "Асуудал мэдэгдэх"}</button>`
+              : ""}
             <button class="map-detail-btn" data-order-id="${o.id}" style="width:100%;padding:${compact ? "6px" : "8px"};background:linear-gradient(135deg,${color},${color}dd);color:white;border:none;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,0.1);">
               Дэлгэрэнгүй харах →
             </button>
@@ -31769,6 +31787,21 @@ function OrdersMapView({ orders, drivers, onOrderClick, items = {}, profileId = 
             const btn = document.querySelector(`.map-detail-btn[data-order-id="${o.id}"]`);
             if (btn) {
               btn.onclick = () => onOrderClickRef.current(o);
+            }
+            // ⚠ Асуудал мэдэгдэх — захиалга дээр тэмдэглэл бичиж, админ/оператор/жолоочид харагдана
+            const ibtn = document.querySelector(`.map-issue-btn[data-order-id="${o.id}"]`);
+            if (ibtn) {
+              ibtn.onclick = async () => {
+                const note = window.prompt("Энэ захиалгын асуудлыг бичнэ үү (хоосон = асуудлыг арилгах):", o.issue_note || "");
+                if (note === null) return;
+                const clean = note.trim();
+                const { error } = await supabase.from("biz_orders").update(clean
+                  ? { issue_note: clean, issue_at: new Date().toISOString(), issue_by: profileId || null }
+                  : { issue_note: null, issue_at: null, issue_by: null }).eq("id", o.id);
+                if (error) { alert("Алдаа: " + error.message); return; }
+                try { map.closePopup(popup); } catch {}
+                alert(clean ? "⚠ Асуудал мэдэгдлээ" : "Асуудлыг арилгалаа");
+              };
             }
           }, 60);
         });
@@ -45528,6 +45561,9 @@ function DriverDashboard({ profile }) {
                         <MapPin size={11} style={{ color: T.highlight, flexShrink: 0, marginTop: 1 }} />
                         <span>
                           {o.delivery_address}
+                          {o.issue_note && (
+                            <span style={{ color: "#DC2626", fontFamily: FS, fontWeight: 600 }}> · ⚠ {o.issue_note}</span>
+                          )}
                           {o.is_unknown && o.unknown_note && (
                             <span style={{ color: "#F59E0B", fontFamily: FS, fontWeight: 600 }}> · 💬 {o.unknown_note}</span>
                           )}
