@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.12.08-map-issue2";
+const BUILD_VERSION = "v2026.12.09-dl-hide-totals";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -21699,6 +21699,8 @@ function OperatorKPIReportView({ profile }) {
 //  + 💰 тооцооны мэдээлэл (нээлттэй тооцоо, тушаагаагүй хуримтлал, сүүлийн хаалт). Зөвхөн уншина.
 // ═══════════════════════════════════════════════════════════════════════════
 function DeliveryDashboardView({ profile, onlyDriverId = null }) {
+  // 🚚 Хүргэлтийн ахлах — "Нийт үзүүлэлт" (5 карт) мөрийг харуулахгүй
+  const hideTotals = profile?.role === "manager" && profile?.sub_role === "delivery_lead";
   // onlyDriverId: жолоочийн өөрийн самбар — зөвхөн өөрийн мэдээлэл, эрэмбэ нуугдана, line chart гарна
   const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const [period, setPeriod] = useState("today");
@@ -21862,7 +21864,7 @@ function DeliveryDashboardView({ profile, onlyDriverId = null }) {
       </div>
 
       {/* Нийт үзүүлэлт */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+      {!hideTotals && <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
         {[
           ["⏳ Хүлээгдэж буй", tot.pending, fmtT(tot.pendingAmt), T.warn, "одоо гар дээр (бүх цаг)"],
           [`✅ Хүргэсэн · ${range.label}`, tot.delivered, fmtT(tot.deliveredAmt), T.ok, "амжилттай хүргэлт"],
@@ -21883,7 +21885,7 @@ function DeliveryDashboardView({ profile, onlyDriverId = null }) {
             <div style={{ color: T.inkSoft, fontFamily: FM }} className="text-[11px]">{sub}</div>
           </div>
         ))}
-      </div>
+      </div>}
 
       {!onlyDriverId && (
         <div className="glass rounded-2xl p-3">
