@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.12.09-dl-hide-totals";
+const BUILD_VERSION = "v2026.12.09-saved-reregister";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -16458,6 +16458,14 @@ function CallCenterView({ profile }) {
   // 💾 Хадгалсан дугаарууд — "Залгах дугаар"-аас түр гаргасан (cc_saved_phones). Бүгдэд нэг жагсаалт.
   const [savedPhones, setSavedPhones] = useState([]);
   const savedSet = useMemo(() => new Set((savedPhones || []).map((r) => r.phone)), [savedPhones]);
+  // 🛡 2026-12-09: Хадгалсны ДАРАА дугаарыг дахин бүртгэсэн бол хадгалалт хүчингүй — шинэ cycle "Залгах дугаар"-т буцаж орно
+  const savedAtByPhone = useMemo(() => { const m = {}; (savedPhones || []).forEach((r) => { m[r.phone] = r.saved_at ? new Date(r.saved_at).getTime() : 0; }); return m; }, [savedPhones]);
+  const isSavedFor = (phone, cycleStartIso) => {
+    if (!savedSet.has(phone)) return false;
+    const sAt = savedAtByPhone[phone] || 0;
+    const cStart = cycleStartIso ? new Date(cycleStartIso).getTime() : 0;
+    return sAt >= cStart - 60 * 1000; // хадгалсан цаг нь бүртгэлээс хойш (±1 мин) бол л хасна
+  };
   const loadSavedPhones = async () => {
     try {
       const { data } = await supabase.from("cc_saved_phones").select("phone, note, saved_by, saved_at");
@@ -16692,7 +16700,8 @@ function CallCenterView({ profile }) {
               const hasOrdered = cycleCalls.some((c) => c.call_status === "ordered");
               const hasCancelled = cycleCalls.some((c) => c.call_status === "cancelled");
               if (hasOrdered || hasCancelled) return; // захиалга болсон/цуцалсан — calling биш
-              if (savedSet.has(phone)) return; // 💾 хадгалсан — Залгах дугаарт харагдахгүй
+              const regAt = (lastPendingIdx >= 0 ? asc[lastPendingIdx] : asc[0])?.created_at;
+              if (isSavedFor(phone, regAt)) return; // 💾 хадгалсан (бүртгэлээс хойш) — Залгах дугаарт харагдахгүй
               counts.calling++;
             });
           }
@@ -17563,6 +17572,13 @@ function CallCenterView({ profile }) {
                 }
               });
 
+              // 🛡 Cycle эхэлснээс хойш (−5 мин) үүссэн, цуцлагдаагүй захиалга → тэр захиалга, эс бөгөөс null
+              const orderAfterCycle = (cy) => {
+                const ord = orderStatusByPhone[cy.phone];
+                if (!ord || ord.status === "cancelled") return null;
+                const cyStart = Math.min(...(cy.calls || []).map((c) => new Date(c.created_at).getTime()));
+                return new Date(ord.created_at).getTime() >= cyStart - 5 * 60 * 1000 ? ord : null;
+              };
               // Утас бүрийн ХАМГИЙН СҮҮЛИЙН дуудлагын статус (ordered tab-д ашиглана)
               const latestCallStatusByPhone = {};
               Object.entries(srcGrouped).forEach(([phone, calls]) => {
@@ -17610,16 +17626,10 @@ function CallCenterView({ profile }) {
                   //    Өмнөх cycle-д ordered/cancelled байсан ч ХАМААРАХГҮЙ —
                   //    cancelled-ийн дараа дугаар ДАХИН бүртгэгдсэн бол шинэ cycle = дахин залгах ёстой.
                   if (cy.status !== "calling") return false;
-                  if (savedSet.has(cy.phone)) return false; // 💾 хадгалсан дугаар
+                  if (isSavedFor(cy.phone, cy.registeredDate)) return false; // 💾 хадгалсан дугаар (бүртгэлээс хойш хадгалсан бол)
                   // 🛡 2026-09-23: "ordered" дуудлагын мөр байхгүй (өөр page-д бүртгэгдсэн / хуучин) ч
                   //    ЭНЭ cycle-ээс ХОЙШ үүссэн цуцлагдаагүй ЗАХИАЛГА байвал = захиалга болсон → залгах дугаарт оруулахгүй
-                  {
-                    const ord = orderStatusByPhone[cy.phone];
-                    if (ord && ord.status !== "cancelled") {
-                      const cyStart = Math.min(...(cy.calls || []).map((c) => new Date(c.created_at).getTime()));
-                      if (new Date(ord.created_at).getTime() >= cyStart - 5 * 60 * 1000) return false;
-                    }
-                  }
+                  if (orderAfterCycle(cy)) return false; // → "Захиалга болсон" таб-д харагдана
                   // 🆕/🔁 Дэд шүүлт: огт залгаагүй = cycle-д зөвхөн бүртгэлийн (pending) мөр; давтан = залгасан мөртэй
                   if (callingSub !== "all") {
                     const attempts = (cy.calls || []).filter((c) => c.call_status && c.call_status !== "pending");
@@ -17649,6 +17659,13 @@ function CallCenterView({ profile }) {
 
                 // Cycle бүрийг ТУСДАА харна (нэг утсаар олон cycle байж болно)
                 if (activeTab === "ordered") {
+                  // 🛡 2026-12-09: "ordered" дуудлагын мөргүй ч cycle-ээс ХОЙШ цуцлагдаагүй захиалга үүссэн бол
+                  //    (өөр page / шууд бүртгэсэн) "Залгах дугаар"-аас хасагддаг — тэгвэл ЭНД заавал харагдана,
+                  //    эс бөгөөс дугаар зөвхөн "Бүгд"-д л үлддэг байсан.
+                  if (cy.status === "calling") {
+                    const ord = orderAfterCycle(cy);
+                    return !!ord && inListPeriod(ord.created_at);
+                  }
                   // Захиалга болсон cycle — ordered дуудлагатай cycle БА захиалга идэвхтэй
                   if (cy.status !== "ordered") return false;
                   if (!info.activeOrder) return false;
@@ -17850,6 +17867,17 @@ function CallCenterView({ profile }) {
                           {customer.name}
                         </span>
                       )}
+                      {/* 🔎 "Бүгд" таб: Залгах дугаарт ЯАГААД ороогүйг тайлбарлах badge (оношилгоо) */}
+                      {activeTab === "all" && (() => {
+                        let why = null;
+                        if (cycle.status === "calling") {
+                          if (isSavedFor(phone, cycle.registeredDate)) why = "💾 Хадгалсан — Залгах-д харагдахгүй";
+                          else { const ord = orderAfterCycle(cycle); if (ord) why = `🛍 Захиалга ${ord.order_number ? "#" + ord.order_number : ""} үүссэн — Захиалга болсон-д`; }
+                        } else if (cycle.status === "ordered") why = "✅ Захиалга болсон cycle";
+                        else if (cycle.status === "cancelled") why = "✕ Цуцалсан cycle";
+                        if (!why) return <span style={{ background: "rgba(14,165,233,0.12)", color: "#0ea5e9", fontFamily: FS, fontWeight: 600 }} className="px-2 py-0.5 rounded text-[10px]">📞 Залгах дугаарт байна</span>;
+                        return <span style={{ background: T.surfaceAlt, color: T.muted, fontFamily: FS, fontWeight: 600 }} className="px-2 py-0.5 rounded text-[10px]" title="Залгах дугаар таб-д ороогүй шалтгаан">{why}</span>;
+                      })()}
                       {(() => {
                         const lock = callLocks.find((l) => l.phone === phone);
                         const isLockedByOther = lock && lock.locked_by !== profile.id;
