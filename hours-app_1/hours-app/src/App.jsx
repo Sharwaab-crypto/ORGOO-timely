@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.12.09-saved-reregister";
+const BUILD_VERSION = "v2026.12.14-kpi-entries-all";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -2156,7 +2156,10 @@ function AdminDashboard({ profile }) {
         supabase.from("profiles").select("*").in("role", ["employee", "manager", "operator", "driver", "marketing", "merchant"]).order("created_at", { ascending: false }),
         supabase.from("departments").select("*").order("name"),
         supabase.from("kpi_definitions").select("*").eq("is_active", true).order("display_order"),
-        supabase.from("kpi_entries").select("*").gte("entry_date", new Date(Date.now() - 180*24*60*60*1000).toISOString().slice(0,10)).order("entry_date", { ascending: false }),
+        // 🛡 2026-12-14: 1000 мөрийн default хязгаараас болж хуучин (тусгай хугацааны) KPI утгууд ачаалагдахгүй "хадгалагдаагүй" мэт харагдаж байсан → бүх мөрийг хуудаслан татна
+        fetchAllRowsParallel(() => supabase.from("kpi_entries").select("*").gte("entry_date", new Date(Date.now() - 180*24*60*60*1000).toISOString().slice(0,10)))
+          .then((rows) => ({ data: (rows || []).sort((a, b) => (a.entry_date < b.entry_date ? 1 : a.entry_date > b.entry_date ? -1 : 0)), error: null }))
+          .catch((error) => ({ data: null, error })),
         supabase.from("tasks").select("*").order("created_at", { ascending: false }),
         supabase.from("announcements").select("*").order("pinned", { ascending: false }).order("created_at", { ascending: false }),
         supabase.from("biz_fb_pages").select("id, name").eq("is_active", true),
@@ -46604,7 +46607,10 @@ function ManagerDashboard({ profile }) {
       supabase.from("employee_sites").select("*"),
       supabase.from("departments").select("*").order("name"),
       supabase.from("kpi_definitions").select("*").eq("is_active", true).order("display_order"),
-      supabase.from("kpi_entries").select("*").gte("entry_date", new Date(Date.now() - 180*24*60*60*1000).toISOString().slice(0,10)).order("entry_date", { ascending: false }),
+      // 🛡 2026-12-14: 1000 мөрийн default хязгаараас болж хуучин (тусгай хугацааны) KPI утгууд ачаалагдахгүй "хадгалагдаагүй" мэт харагдаж байсан → бүх мөрийг хуудаслан татна
+        fetchAllRowsParallel(() => supabase.from("kpi_entries").select("*").gte("entry_date", new Date(Date.now() - 180*24*60*60*1000).toISOString().slice(0,10)))
+          .then((rows) => ({ data: (rows || []).sort((a, b) => (a.entry_date < b.entry_date ? 1 : a.entry_date > b.entry_date ? -1 : 0)), error: null }))
+          .catch((error) => ({ data: null, error })),
       supabase.from("tasks").select("*").order("created_at", { ascending: false }),
     ]);
     if (me.data) setTeam(me.data.map((m) => m.profiles).filter(Boolean));
