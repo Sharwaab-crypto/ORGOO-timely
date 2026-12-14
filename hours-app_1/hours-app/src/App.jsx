@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.12.14-kpi-entries-alltime";
+const BUILD_VERSION = "v2026.12.14-issue-save-phone";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -15349,6 +15349,21 @@ function LowStockAlertBanner() {
 // ═══════════════════════════════════════════════════════════════════════════
 function CcIssuesPanel({ profile, onCountChange }) {
   const [issues, setIssues] = useState([]);   // null = хүснэгт байхгүй
+  // 💾 Асуудалтай дугаарыг "Хадгалсан дугаарууд" руу (cc_saved_phones) — сэтгэгдэлтэй
+  const savePhoneFromIssue = async (it, o) => {
+    const phone = o?.customer_phone;
+    if (!phone) { alert("Захиалгын утасны дугаар олдсонгүй"); return; }
+    const note = prompt(`${phone} — Хадгалсан дугаарууд руу шилжүүлэх.\nСэтгэгдэл:`, it.comment ? `⚠ ${it.comment}` : "");
+    if (note === null) return;
+    try {
+      const { error } = await supabase.from("cc_saved_phones").upsert({
+        phone, note: (note || "").trim() || null, saved_by: profile.id, saved_at: new Date().toISOString(),
+        products: (itemsMap[it.order_id] || []).map((x) => ({ name: x.product_name || "", qty: Number(x.quantity || 1) })),
+      }, { onConflict: "phone" });
+      if (error) throw error;
+      alert(`💾 ${phone} Хадгалсан дугаарууд руу орлоо`);
+    } catch (e) { alert("Хадгалахад алдаа: " + e.message); }
+  };
   const [orders, setOrders] = useState({});   // { order_id: {order_number, customer_phone, total_amount} }
   const [itemsMap, setItemsMap] = useState({}); // { order_id: [{product_name, quantity}] }
   const [people, setPeople] = useState({});
@@ -15521,6 +15536,13 @@ function CcIssuesPanel({ profile, onCountChange }) {
               <div className="flex flex-col items-end gap-1.5">
                 <span className="px-2 py-0.5 rounded-full text-[10px]" style={{ background: st.bg, color: st.color, fontFamily: FM, fontWeight: 700 }}>{st.lbl}</span>
                 <div className="flex gap-1.5 flex-wrap justify-end">
+                  {o.customer_phone && (
+                    <button onClick={() => savePhoneFromIssue(it, o)} disabled={busy} title="Хадгалсан дугаарууд руу"
+                      className="press-btn px-2.5 py-1.5 rounded-lg text-[11px]"
+                      style={{ background: "rgba(37,99,235,0.08)", color: "#1d4ed8", border: "1px solid rgba(37,99,235,0.35)", fontFamily: FM, fontWeight: 700 }}>
+                      💾 Хадгалах
+                    </button>
+                  )}
                   {(it.status === "new" || it.status === "in_progress") && (
                     <>
                       {it.status === "new" && (
