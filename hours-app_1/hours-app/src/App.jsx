@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.12.14-kpi-entries-all";
+const BUILD_VERSION = "v2026.12.14-kpi-save-err";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -2727,7 +2727,8 @@ function AdminDashboard({ profile }) {
       if (!keepOpen) setKpiInputDept(null);
       setFeedback({ type: "success", msg: `Хадгаллаа (${rows.length} утга)` });
       await loadAll();
-    } catch (e) { setFeedback({ type: "error", msg: e.message }); }
+      return { ok: true };
+    } catch (e) { setFeedback({ type: "error", msg: e.message }); return { ok: false, error: e.message }; }
   };
 
   // Tasks CRUD
@@ -46697,7 +46698,8 @@ function ManagerDashboard({ profile }) {
       if (!keepOpen) setKpiInputDept(null);
       setFeedback({ type: "success", msg: `Хадгаллаа (${rows.length} утга)` });
       await loadAll();
-    } catch (e) { setFeedback({ type: "error", msg: e.message }); }
+      return { ok: true };
+    } catch (e) { setFeedback({ type: "error", msg: e.message }); return { ok: false, error: e.message }; }
   };
 
   // KPI CRUD (manager эрхтэй болсон)
@@ -49678,8 +49680,10 @@ function KpiEntryFormModal({ department, kpiDefs, existingEntries, onSave, onClo
     const entries = collectEntries();
     if (entries.length === 0) return setErr("Ядаж нэг тоо оруулна уу");
     setBusy(true);
-    await onSave(department.id, todayStr, entries, false);
+    const res = await onSave(department.id, todayStr, entries, false);
     setBusy(false);
+    // 🛡 Хадгалахад алдаа гарвал цонхыг хаахгүй, алдааг шууд харуулна (өмнө нь зөвхөн дээд талын feedback-д түр гарч алга болдог байсан)
+    if (res && res.ok === false) setErr("Хадгалж чадсангүй: " + (res.error || "тодорхойгүй алдаа"));
   };
 
   // 🆕 Дундаж утга оруулах — нэг тоог хүрээний бүх өдөрт тавих
