@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.12.14-issue-save-phone";
+const BUILD_VERSION = "v2026.12.18-req-loc-sort";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -12874,7 +12874,7 @@ function TransferRequestsView({ profile }) {
       const [{ data: reqData }, { data: whData }, { data: prdData }, { data: stkData }] = await Promise.all([
         supabase.from("inv_transfer_requests").select("*").order("created_at", { ascending: false }),
         supabase.from("inv_warehouses").select("*"),
-        supabase.from("inv_products").select("id, name, sku, image_url"),
+        supabase.from("inv_products").select("id, name, sku, image_url, location"), // 📍 байршлаар эрэмбэлэхэд хэрэгтэй
         fetchAllRows(supabase.from("inv_stock").select("*")).then((d) => ({ data: d })), // ⚡ 1000-мөрийн таазгүй
       ]);
       setRequests(reqData || []);
