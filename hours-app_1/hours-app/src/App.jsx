@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.12.29-cc-page-cycle2";
+const BUILD_VERSION = "v2026.12.29-cc-page-cycle3";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -16201,17 +16201,28 @@ function CallCenterView({ profile }) {
       //    Бусад page-ийн мөрөөс зөвхөн ХААЛТЫН (ordered/cancelled) мөрийг авна — бусад мерчантын ажил орохгүй.
       let allCalls = callData || [];
       if (isMerchant && allowedPageIds.length > 0) {
+        // ⚡ ГАЦАА ЗАСВАР (2026-12-29): callData-ийн БҮХ утас биш — зөвхөн НЭЭЛТТЭЙ (хаалтын мөргүй) cycle-тэй
+        //    утас + захиалгатай утас. Хаагдсан cycle-д нэмэлт мөр хэрэггүй → хүсэлт/дата 3-5 дахин багасна.
+        const byPhM = {};
+        (callData || []).forEach((c) => { if (c.phone) (byPhM[c.phone] = byPhM[c.phone] || []).push(c); });
+        const openPhones = Object.keys(byPhM).filter((ph) => {
+          const asc = [...byPhM[ph]].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+          let lp = -1;
+          asc.forEach((x, i) => { if (x.call_status === "pending" || !x.call_status) lp = i; });
+          const cyc = lp >= 0 ? asc.slice(lp) : asc;
+          return !cyc.some((x) => x.call_status === "ordered" || x.call_status === "cancelled");
+        });
         const customerPhones = [...new Set([
           ...(ordData || []).map(o => o.customer_phone),
-          ...(callData || []).map(c => c.phone),
+          ...openPhones,
         ].filter(Boolean))];
         if (customerPhones.length > 0) {
           try {
             // ⚡ 3000+ утас нэг .in()-д → URL хэт урт → 400. Chunk-аар татна.
-            // 🔒 зөвхөн ӨӨРИЙН page-ийн, page-гүй (хуучин), эсвэл ХААЛТЫН (ordered/cancelled) мөр
+            // 🔒 зөвхөн ӨӨРИЙН page-ийн, page-гүй (хуучин), эсвэл ХААЛТЫН (ordered/cancelled) мөр; 60 хоногоор
             const phoneCalls = await fetchInChunks("biz_calls", customerPhones, {
-              select: callCols, filterColumn: "phone", chunkSize: 150, parallel: 4,
-              extraFilter: (q) => q.or(`fb_page_id.is.null,fb_page_id.in.(${allowedPageIds.join(",")}),call_status.in.(ordered,cancelled)`),
+              select: callCols, filterColumn: "phone", chunkSize: 250, parallel: 6,
+              extraFilter: (q) => q.gte("created_at", calls60Days).or(`fb_page_id.is.null,fb_page_id.in.(${allowedPageIds.join(",")}),call_status.in.(ordered,cancelled)`),
             });
             const existingIds = new Set(allCalls.map(c => c.id));
             (phoneCalls || []).forEach(c => {
@@ -16224,6 +16235,13 @@ function CallCenterView({ profile }) {
         }
       }
 
+      // 🔒 2026-12-29: Merchant — аль ч замаар (supplement, хагас мөчлөг, түүх) ирсэн мөрөөс
+      //    өөрийн page / page-гүй / хаалтын (ordered, cancelled) мөрөөс бусдыг хасна ("Бүх page" сонгосон үед ч
+      //    өөр page-ийн шинэ бүртгэл энэ самбарт гарч ирэхгүй).
+      if (isMerchant && allowedPageIds.length > 0) {
+        const own = new Set(allowedPageIds);
+        allCalls = allCalls.filter((c) => !c.fb_page_id || own.has(c.fb_page_id) || c.call_status === "ordered" || c.call_status === "cancelled");
+      }
       setRecentCalls(allCalls);
       setOrders(ordData || []);
       setProducts(prodData || []);
