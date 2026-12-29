@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.12.18-req-loc-sort";
+const BUILD_VERSION = "v2026.12.29-merchant-calls-cycle";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -40154,12 +40154,25 @@ function MerchantCallsView({ allowedPageIds }) {
     })();
   }, [allowedPageIds.join(","), refreshKey]);
 
+  // 🛡 2026-12-29: "Хүлээгдэж буй дуудлага" = НЭЭЛТТЭЙ cycle (сүүлийн pending-ээс хойш
+  //    ordered/cancelled мөр ч, цуцлагдаагүй захиалга ч байхгүй). Өмнө нь аль нэг pending мөр байхад л
+  //    захиалга болсон дугаарт "Захиалга үүсгэх" товч гарч байсан.
+  const openPendingOf = (entry) => {
+    const asc = [...entry.calls].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+    let lp = -1;
+    asc.forEach((c, i) => { if (!c.call_status || c.call_status === "pending") lp = i; });
+    if (lp < 0) return null;
+    if (asc.slice(lp).some(c => c.call_status === "ordered" || c.call_status === "cancelled")) return null;
+    const regAt = new Date(asc[lp].created_at).getTime();
+    const ordAfter = entry.orders.some(o => o.status !== "cancelled" && new Date(o.created_at).getTime() >= regAt - 5 * 60 * 1000);
+    return ordAfter ? null : asc[lp];
+  };
+
   // Filter by status — захиалгын status болон calls-аас аль ч таарах
   const filtered = calls.filter((entry) => {
     if (filterStatus === "all") return true;
     if (filterStatus === "pending") {
-      return entry.orders.some(o => o.status === "new") || 
-             entry.calls.some(c => (c.call_status || "pending") === "pending");
+      return entry.orders.some(o => o.status === "new") || !!openPendingOf(entry);
     }
     if (filterStatus === "ordered") {
       return entry.orders.some(o => o.status === "delivered");
@@ -40173,10 +40186,7 @@ function MerchantCallsView({ allowedPageIds }) {
 
   const counts = {
     all: calls.length,
-    pending: calls.filter(e => 
-      e.orders.some(o => o.status === "new") || 
-      e.calls.some(c => (c.call_status || "pending") === "pending")
-    ).length,
+    pending: calls.filter(e => e.orders.some(o => o.status === "new") || !!openPendingOf(e)).length,
     ordered: calls.filter(e => e.orders.some(o => o.status === "delivered")).length,
     no_answer: calls.filter(e => 
       e.calls.some(c => c.call_status === "no_answer") && e.orders.length === 0
@@ -40239,7 +40249,7 @@ function MerchantCallsView({ allowedPageIds }) {
             const totalRevenue = entry.orders
               .filter(o => o.status === "delivered")
               .reduce((s, o) => s + Number(o.total_amount || 0), 0);
-            const pendingCall = entry.calls.find(c => (c.call_status || "pending") === "pending");
+            const pendingCall = openPendingOf(entry); // 🛡 зөвхөн нээлттэй cycle
             
             return (
               <div key={entry.phone} className="glass rounded-xl p-3">
@@ -40377,18 +40387,59 @@ function PhonesToCallSection({ fbPages, products, onChanged }) {
   const [selectedPageId, setSelectedPageId] = useState(fbPages[0]?.id || "");
 
   // Хүлээгдэж буй дуудлагуудыг татах
+  // 🛡 2026-12-29: Зөвхөн call_status=pending мөрөөр шүүхэд захиалга болсон / цуцалсан дугаарууд
+  //    (pending мөр нь хэзээ ч update хийгддэггүй, ordered/cancelled мөр ТУСДАА нэмэгддэг) жагсаалтад үлддэг байсан.
+  //    Дуудлагын төвийн "Залгах дугаар"-тай ИЖИЛ cycle логик: сүүлийн pending-ээс хойш
+  //    ordered/cancelled мөр, цуцлагдаагүй захиалга, эсвэл хадгалсан бол → харуулахгүй.
   const loadPending = async () => {
     if (fbPages.length === 0) return;
     setLoading(true);
-    const pageIds = fbPages.map(p => p.id);
-    const { data } = await supabase.from("biz_calls")
-      .select("*")
-      .in("fb_page_id", pageIds)
-      .eq("call_status", "pending")
-      .order("created_at", { ascending: false })
-      .limit(20);
-    setPendingPhones(data || []);
-    setLoading(false);
+    try {
+      const pageIds = fbPages.map(p => p.id);
+      const { data: pend } = await supabase.from("biz_calls")
+        .select("*")
+        .in("fb_page_id", pageIds)
+        .eq("call_status", "pending")
+        .order("created_at", { ascending: false })
+        .limit(200);
+      const pendRows = pend || [];
+      const phones = [...new Set(pendRows.map(c => c.phone).filter(Boolean))];
+      if (phones.length === 0) { setPendingPhones([]); return; }
+
+      const [{ data: hist }, { data: ords }, { data: saved }] = await Promise.all([
+        supabase.from("biz_calls").select("id, phone, call_status, created_at").in("phone", phones),
+        supabase.from("biz_orders").select("customer_phone, status, created_at").in("customer_phone", phones).order("created_at", { ascending: false }),
+        supabase.from("cc_saved_phones").select("phone, saved_at").in("phone", phones),
+      ]);
+      const byPhone = {};
+      (hist || []).forEach(c => { (byPhone[c.phone] = byPhone[c.phone] || []).push(c); });
+      const latestOrd = {};
+      (ords || []).forEach(o => { if (!latestOrd[o.customer_phone]) latestOrd[o.customer_phone] = o; });
+      const savedAt = {};
+      (saved || []).forEach(sv => { savedAt[sv.phone] = Math.max(savedAt[sv.phone] || 0, new Date(sv.saved_at).getTime()); });
+
+      const seen = new Set();
+      const result = [];
+      pendRows.forEach(c => {
+        if (!c.phone || seen.has(c.phone)) return; // нэг утас нэг л удаа (хамгийн шинэ бүртгэл)
+        seen.add(c.phone);
+        const asc = [...(byPhone[c.phone] || [c])].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+        let lastPendingIdx = -1;
+        asc.forEach((x, i) => { if (x.call_status === "pending" || !x.call_status) lastPendingIdx = i; });
+        const cycle = lastPendingIdx >= 0 ? asc.slice(lastPendingIdx) : asc;
+        if (cycle.some(x => x.call_status === "ordered" || x.call_status === "cancelled")) return; // захиалга болсон / цуцалсан
+        const regAt = new Date((lastPendingIdx >= 0 ? asc[lastPendingIdx] : c).created_at).getTime();
+        const ord = latestOrd[c.phone];
+        if (ord && ord.status !== "cancelled" && new Date(ord.created_at).getTime() >= regAt - 5 * 60 * 1000) return; // бүртгэлээс хойш захиалга үүссэн
+        if ((savedAt[c.phone] || 0) >= regAt - 60 * 1000) return; // 💾 хадгалсан дугаар
+        result.push(c);
+      });
+      setPendingPhones(result.slice(0, 50));
+    } catch (e) {
+      console.error("[PhonesToCall]", e);
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
