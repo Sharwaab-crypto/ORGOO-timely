@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.12.29-cc-page-cycle";
+const BUILD_VERSION = "v2026.12.29-cc-page-cycle2";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -15694,11 +15694,14 @@ function CallCenterView({ profile }) {
   //    ordered/cancelled мөр ч) оруулна. Өмнө мөр бүрийг fb_page_id-аар шүүдэг байсан тул оператор ӨӨР page
   //    идэвхтэй байхдаа захиалга авсан/цуцалсан мөр (fb_page_id = операторын page) хасагдаж, cycle нээлттэй
   //    харагдаж "Залгах дугаар"-т захиалга болсон/цуцалсан дугаарууд эргэж ордог байсан (merchant дээр 43 vs 11).
+  //    🔒 2026-12-29 (2): бусад page-ийн мөрөөс ЗӨВХӨН ХААЛТЫН (ordered/cancelled) мөрийг оруулна —
+  //    өөр page-д шинээр бүртгэсэн pending/залгалтын мөр орвол тэр page-ийн ажил энэ самбарт гарч ирдэг байсан.
   const ccPageFilter = (calls, pageId) => {
     if (!pageId) return calls;
     const ph = new Set();
     calls.forEach((c) => { if (c.fb_page_id === pageId && c.phone) ph.add(c.phone); });
-    return calls.filter((c) => ph.has(c.phone));
+    return calls.filter((c) => c.fb_page_id === pageId
+      || (ph.has(c.phone) && (c.call_status === "ordered" || c.call_status === "cancelled")));
   };
   const [activeFbPageId, setActiveFbPageId] = useState(() => {
     try { return localStorage.getItem("orgoo-active-fbpage") || ""; } catch { return ""; }
@@ -17499,8 +17502,11 @@ function CallCenterView({ profile }) {
               //    харагдахгүй байсныг засна. callsByPhoneAll-д байгаа утсыг бүхэлд нь солино.
               Object.entries(callsByPhoneAll).forEach(([phone, allC]) => {
                 if (activeFbPageId) {
-                  // 🛡 утас тухайн page-д хамаарах бол БҮХ мөрийг (cycle хаалтын мөр ч) ашиглана
-                  if (allC.some((c) => c.fb_page_id === activeFbPageId) && allC.length > 0) phoneGrouped[phone] = allC;
+                  // 🛡 утас тухайн page-д хамаарах бол: page-ийн мөр + page-гүй мөр + бусад page-ийн ХААЛТЫН мөр
+                  if (allC.some((c) => c.fb_page_id === activeFbPageId)) {
+                    const filtered = allC.filter((c) => !c.fb_page_id || c.fb_page_id === activeFbPageId || c.call_status === "ordered" || c.call_status === "cancelled");
+                    if (filtered.length > 0) phoneGrouped[phone] = filtered;
+                  }
                 } else {
                   if (allC.length > 0) phoneGrouped[phone] = allC;
                 }
