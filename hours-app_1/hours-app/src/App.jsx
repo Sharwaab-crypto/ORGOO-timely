@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.12.29-merchant-calls-v2";
+const BUILD_VERSION = "v2026.12.29-cc-page-cycle";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -15690,6 +15690,16 @@ function CallCenterView({ profile }) {
   const [customers, setCustomers] = useState([]);
   const [profiles, setProfiles] = useState([]);
   const [fbPages, setFbPages] = useState([]);
+  // 🛡 2026-12-29: Page шүүлт УТАСНЫ түвшинд — тухайн page-д бүртгэгдсэн утасны БҮХ мөрийг (өөр page/page-гүй
+  //    ordered/cancelled мөр ч) оруулна. Өмнө мөр бүрийг fb_page_id-аар шүүдэг байсан тул оператор ӨӨР page
+  //    идэвхтэй байхдаа захиалга авсан/цуцалсан мөр (fb_page_id = операторын page) хасагдаж, cycle нээлттэй
+  //    харагдаж "Залгах дугаар"-т захиалга болсон/цуцалсан дугаарууд эргэж ордог байсан (merchant дээр 43 vs 11).
+  const ccPageFilter = (calls, pageId) => {
+    if (!pageId) return calls;
+    const ph = new Set();
+    calls.forEach((c) => { if (c.fb_page_id === pageId && c.phone) ph.add(c.phone); });
+    return calls.filter((c) => ph.has(c.phone));
+  };
   const [activeFbPageId, setActiveFbPageId] = useState(() => {
     try { return localStorage.getItem("orgoo-active-fbpage") || ""; } catch { return ""; }
   }); // 🔗 Дуудлага бүртгэх идэвхтэй FB Page
@@ -16182,16 +16192,23 @@ function CallCenterView({ profile }) {
       }
 
       // 🏪 Merchant үед: захиалгаас утсаар бас calls татах (хуучин fb_page_id-гүй calls)
+      // 🛡 2026-12-29: callData-ийн БҮХ утасны мөрийг ч нэмж татна — оператор өөр page идэвхтэй байхад
+      //    бүртгэсэн ordered/cancelled мөр (fb_page_id = операторын page) merchant-д ирэхгүй байсан тул
+      //    cycle хаагдаагүй мэт харагдаж захиалга болсон/цуцалсан дугаар "Залгах дугаар"-т үлддэг байв.
+      //    Бусад page-ийн мөрөөс зөвхөн ХААЛТЫН (ordered/cancelled) мөрийг авна — бусад мерчантын ажил орохгүй.
       let allCalls = callData || [];
-      if (isMerchant && allowedPageIds.length > 0 && (ordData || []).length > 0) {
-        const customerPhones = [...new Set((ordData || []).map(o => o.customer_phone).filter(Boolean))];
+      if (isMerchant && allowedPageIds.length > 0) {
+        const customerPhones = [...new Set([
+          ...(ordData || []).map(o => o.customer_phone),
+          ...(callData || []).map(c => c.phone),
+        ].filter(Boolean))];
         if (customerPhones.length > 0) {
           try {
             // ⚡ 3000+ утас нэг .in()-д → URL хэт урт → 400. Chunk-аар татна.
-            // 🔒 2026-09-23: зөвхөн ӨӨРИЙН page-ийн эсвэл page-гүй (хуучин) мөр — бусад мерчантын дуудлага орж ирэхгүй
+            // 🔒 зөвхөн ӨӨРИЙН page-ийн, page-гүй (хуучин), эсвэл ХААЛТЫН (ordered/cancelled) мөр
             const phoneCalls = await fetchInChunks("biz_calls", customerPhones, {
-              select: "*", filterColumn: "phone", chunkSize: 150, parallel: 4,
-              extraFilter: (q) => q.or(`fb_page_id.is.null,fb_page_id.in.(${allowedPageIds.join(",")})`),
+              select: callCols, filterColumn: "phone", chunkSize: 150, parallel: 4,
+              extraFilter: (q) => q.or(`fb_page_id.is.null,fb_page_id.in.(${allowedPageIds.join(",")}),call_status.in.(ordered,cancelled)`),
             });
             const existingIds = new Set(allCalls.map(c => c.id));
             (phoneCalls || []).forEach(c => {
@@ -16654,9 +16671,7 @@ function CallCenterView({ profile }) {
   //    Өмнө render болгонд (хайлтын үсэг бүрт!) бүх утсанд sort+cycle тооцож jank үүсгэдэг байсан.
   const ccTabData = useMemo(() => {
           // 🔗 Page шүүлт — Ажиллаж буй page сонгогдсон бол зөвхөн тэр page-ийн дуудлага
-          const pageFilteredCalls = activeFbPageId
-            ? recentCalls.filter((c) => c.fb_page_id === activeFbPageId)
-            : recentCalls;
+          const pageFilteredCalls = ccPageFilter(recentCalls, activeFbPageId); // 🛡 утасны түвшний page шүүлт
           // Period-ээр шүүсэн (ordered, cancelled tab-д)
           const filteredByPeriod = pageFilteredCalls.filter((c) => {
             const d = new Date(c.created_at);
@@ -16728,6 +16743,12 @@ function CallCenterView({ profile }) {
               if (hasOrdered || hasCancelled) return; // захиалга болсон/цуцалсан — calling биш
               const regAt = (lastPendingIdx >= 0 ? asc[lastPendingIdx] : asc[0])?.created_at;
               if (isSavedFor(phone, regAt)) return; // 💾 хадгалсан (бүртгэлээс хойш) — Залгах дугаарт харагдахгүй
+              // 🛡 2026-12-29: жагсаалттай ИЖИЛ — cycle эхэлснээс хойш цуцлагдаагүй захиалга үүссэн бол calling биш
+              {
+                const ordL = latestOrderByPhone[phone];
+                const cyStart = Math.min(...cycleCalls.map((c) => new Date(c.created_at).getTime()));
+                if (ordL && ordL.status !== "cancelled" && new Date(ordL.created_at).getTime() >= cyStart - 5 * 60 * 1000) return;
+              }
               counts.calling++;
             });
           }
@@ -17454,7 +17475,7 @@ function CallCenterView({ profile }) {
           <div className="glass rounded-2xl p-8 text-center" style={{ color: T.muted, fontFamily: FS }}>
             <Loader2 className="spin mx-auto mb-2" size={20} />
           </div>
-        ) : (activeFbPageId ? recentCalls.filter((c) => c.fb_page_id === activeFbPageId) : recentCalls).length === 0 ? (
+        ) : ccPageFilter(recentCalls, activeFbPageId).length === 0 ? (
           <div className="glass rounded-2xl p-8 text-center">
             <div className="text-4xl mb-2">📞</div>
             <div style={{ color: T.muted, fontFamily: FS }} className="text-sm">
@@ -17465,9 +17486,7 @@ function CallCenterView({ profile }) {
           <div className="space-y-1.5">
             {(() => {
               // Бүх дуудлагуудыг ашиглана (period filter байхгүй), page-аар шүүсэн
-              const filteredByPeriod = activeFbPageId
-                ? recentCalls.filter((c) => c.fb_page_id === activeFbPageId)
-                : recentCalls;
+              const filteredByPeriod = ccPageFilter(recentCalls, activeFbPageId); // 🛡 утасны түвшний page шүүлт
 
               // Дуудлагуудыг утсаар groupping + cycle-д хувааж массив болгох
               const phoneGrouped = {};
@@ -17480,8 +17499,8 @@ function CallCenterView({ profile }) {
               //    харагдахгүй байсныг засна. callsByPhoneAll-д байгаа утсыг бүхэлд нь солино.
               Object.entries(callsByPhoneAll).forEach(([phone, allC]) => {
                 if (activeFbPageId) {
-                  const filtered = allC.filter((c) => !c.fb_page_id || c.fb_page_id === activeFbPageId);
-                  if (filtered.length > 0) phoneGrouped[phone] = filtered;
+                  // 🛡 утас тухайн page-д хамаарах бол БҮХ мөрийг (cycle хаалтын мөр ч) ашиглана
+                  if (allC.some((c) => c.fb_page_id === activeFbPageId) && allC.length > 0) phoneGrouped[phone] = allC;
                 } else {
                   if (allC.length > 0) phoneGrouped[phone] = allC;
                 }
@@ -17759,7 +17778,8 @@ function CallCenterView({ profile }) {
                 <>
                   {/* 🆕/🔁 Залгах дугаарын дэд шүүлт */}
                   {activeTab === "calling" && (() => {
-                    const callingAll = sortedCycleList.filter((c) => c.status === "calling");
+                    // 🛡 2026-12-29: жагсаалттай ИЖИЛ шүүлт (хадгалсан, захиалга үүссэн cycle-ийг хасна) — өмнө 43 vs 11 зөрдөг байсан
+                    const callingAll = sortedCycleList.filter((c) => c.status === "calling" && !isSavedFor(c.phone, c.registeredDate) && !orderAfterCycle(c));
                     const attemptsOf = (c) => (c.calls || []).filter((x) => x.call_status && x.call_status !== "pending");
                     const nowMs = Date.now();
                     let nFresh = 0, nDue = 0;
