@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.12.29-merchant-calls-cycle";
+const BUILD_VERSION = "v2026.12.29-merchant-calls-v2";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -40175,7 +40175,8 @@ function MerchantCallsView({ allowedPageIds }) {
       return entry.orders.some(o => o.status === "new") || !!openPendingOf(entry);
     }
     if (filterStatus === "ordered") {
-      return entry.orders.some(o => o.status === "delivered");
+      // 🛡 2026-12-29: зөвхөн delivered биш — цуцлагдаагүй бүх захиалга (new/assigned/shipping/delivered)
+      return entry.orders.some(o => o.status !== "cancelled");
     }
     if (filterStatus === "no_answer") {
       return entry.calls.some(c => c.call_status === "no_answer") && 
@@ -40187,7 +40188,7 @@ function MerchantCallsView({ allowedPageIds }) {
   const counts = {
     all: calls.length,
     pending: calls.filter(e => e.orders.some(o => o.status === "new") || !!openPendingOf(e)).length,
-    ordered: calls.filter(e => e.orders.some(o => o.status === "delivered")).length,
+    ordered: calls.filter(e => e.orders.some(o => o.status !== "cancelled")).length,
     no_answer: calls.filter(e => 
       e.calls.some(c => c.call_status === "no_answer") && e.orders.length === 0
     ).length,
@@ -40332,11 +40333,17 @@ function MerchantCallsView({ allowedPageIds }) {
                     <button onClick={async () => {
                       // Шинэ дуудлага үүсгээд шууд захиалга үүсгэх руу шилжих
                       const { data: { user } } = await supabase.auth.getUser();
+                      // 🛡 2026-12-29: page-г тухайн утасны сүүлийн дуудлага/захиалгаас авна (олон page-тэй merchant-д буруу page орохгүй)
+                      const prevPage = [...entry.calls, ...entry.orders]
+                        .filter(x => x.fb_page_id && allowedPageIds.includes(x.fb_page_id))
+                        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0]?.fb_page_id;
                       const { data: newCall } = await supabase.from("biz_calls").insert({
                         phone: entry.phone,
-                        fb_page_id: allowedPageIds[0],
+                        customer_name: entry.customer_name || null,
+                        fb_page_id: prevPage || allowedPageIds[0],
                         call_status: "pending",
                         created_by: user?.id || null,
+                        created_at: new Date().toISOString(),
                       }).select().single();
                       if (newCall) setOrderForCall(newCall);
                     }}
@@ -40432,7 +40439,9 @@ function PhonesToCallSection({ fbPages, products, onChanged }) {
         const ord = latestOrd[c.phone];
         if (ord && ord.status !== "cancelled" && new Date(ord.created_at).getTime() >= regAt - 5 * 60 * 1000) return; // бүртгэлээс хойш захиалга үүссэн
         if ((savedAt[c.phone] || 0) >= regAt - 60 * 1000) return; // 💾 хадгалсан дугаар
-        result.push(c);
+        const attempts = cycle.filter(x => x.call_status && x.call_status !== "pending");
+        const lastAttemptAt = attempts.length ? Math.max(...attempts.map(x => new Date(x.created_at).getTime())) : null;
+        result.push({ ...c, _attempts: attempts.length, _lastAttemptAt: lastAttemptAt });
       });
       setPendingPhones(result.slice(0, 50));
     } catch (e) {
@@ -40475,15 +40484,37 @@ function PhonesToCallSection({ fbPages, products, onChanged }) {
   };
 
   // Дуудлагыг тэмдэглэх
+  // 🛡 2026-12-29: "Хариулаагүй" = pending мөрийг дарж бичихгүй, ТУСДАА no_answer мөр нэмнэ
+  //    (дуудлагын төвтэй ижил — залгалтын тоо, цаг түүхэнд үлдэнэ; дугаар "давтан залгах"-аар жагсаалтад хэвээр)
   const markCalled = async (call) => {
-    await supabase.from("biz_calls").update({ call_status: "no_answer" }).eq("id", call.id);
+    const { data: { user } } = await supabase.auth.getUser();
+    await supabase.from("biz_calls").insert({
+      phone: call.phone,
+      customer_id: call.customer_id || null,
+      fb_page_id: call.fb_page_id || null,
+      interested_products: call.interested_products || [],
+      call_status: "no_answer",
+      created_by: user?.id || null,
+      created_at: new Date().toISOString(),
+    });
     await loadPending();
     if (onChanged) onChanged();
   };
 
+  // 🛡 2026-12-29: "Устгах" = мөрийг физикээр устгахгүй, "cancelled" мөр нэмж cycle-ийг хаана
+  //    (түүх хадгалагдана; дуудлагын төвийн "Цуцалсан" таб-д харагдана)
   const removePhone = async (call) => {
-    if (!confirm("Энэ дугаарыг устгах уу?")) return;
-    await supabase.from("biz_calls").delete().eq("id", call.id);
+    if (!confirm("Энэ дугаарыг залгах жагсаалтаас хасах уу? (цуцалсан гэж бүртгэнэ)")) return;
+    const { data: { user } } = await supabase.auth.getUser();
+    await supabase.from("biz_calls").insert({
+      phone: call.phone,
+      customer_id: call.customer_id || null,
+      fb_page_id: call.fb_page_id || null,
+      notes: "[ЦУЦАЛСАН] merchant хассан",
+      call_status: "cancelled",
+      created_by: user?.id || null,
+      created_at: new Date().toISOString(),
+    });
     await loadPending();
     if (onChanged) onChanged();
   };
@@ -40548,6 +40579,11 @@ function PhonesToCallSection({ fbPages, products, onChanged }) {
                   {page && (
                     <div style={{ color: T.muted, fontFamily: FS }} className="text-[10px]">
                       🔗 {page.name} · {new Date(c.created_at).toLocaleString("mn-MN", { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}
+                      {c._attempts > 0 && (
+                        <span style={{ color: T.warn, fontWeight: 600, marginLeft: 6 }}>
+                          🔁 {c._attempts} удаа залгасан{c._lastAttemptAt ? ` · ${new Date(c._lastAttemptAt).toLocaleTimeString("mn-MN", { hour: '2-digit', minute: '2-digit' })}` : ""}
+                        </span>
+                      )}
                     </div>
                   )}
                 </div>
@@ -40729,8 +40765,20 @@ function MerchantNewCallModal({ fbPages, products, onSaved, onClose }) {
 
 // ─── 🛍 Захиалга үүсгэх modal ────────────────────────────────────────────
 function MerchantOrderModal({ call, fbPages, products, onSaved, onClose }) {
-  const [customerName, setCustomerName] = useState("");
+  const [customerName, setCustomerName] = useState(call.customer_name || "");
   const [address, setAddress] = useState("");
+  // 🛡 2026-12-29: өмнөх захиалгаас нэр/хаягийг урьдчилан бөглөнө (давтан үйлчлүүлэгчид дахин бичүүлэхгүй)
+  useEffect(() => {
+    (async () => {
+      const { data } = await supabase.from("biz_orders")
+        .select("customer_name, delivery_address")
+        .eq("customer_phone", call.phone)
+        .order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (!data) return;
+      setCustomerName(prev => prev || data.customer_name || "");
+      setAddress(prev => prev || data.delivery_address || "");
+    })();
+  }, [call.phone]);
   const [items, setItems] = useState(() => {
     // Дуудлагаас сонирхсон бараа автомат нэмэх
     const ip = call.interested_products || [];
