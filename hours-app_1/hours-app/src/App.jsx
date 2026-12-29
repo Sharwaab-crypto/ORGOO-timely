@@ -1,7 +1,7 @@
 // BUILD: v2026.08.24-gap-fix2 (sohor bus eremble + hamgaalaltiin log)
 // ⚠ ДҮРЭМ: deploy бүрд доорх BUILD_VERSION-ийг шинэчилнэ — F12 Console-оос аль build
 //   ажиллаж буйг ШУУД харна (bundle hash таахын оронд). Коммент minify-д устдаг тул string-д хадгална.
-const BUILD_VERSION = "v2026.12.29-cc-page-cycle3";
+const BUILD_VERSION = "v2026.12.29-shift-multi-pick";
 console.info("🏗 CoreLink build:", BUILD_VERSION);
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -35178,7 +35178,7 @@ function OperatorShiftScheduleView({ employees, departments = [] }) {
   const [allRows, setAllRows] = useState([]); // статистикт — сүүлийн 90 хоног
   const [pages, setPages] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [picker, setPicker] = useState(null); // { day, shift } — ажилтан нэмэх
+  const [picker, setPicker] = useState(null); // { day, shift, sel: [empId...] } — ажилтан нэмэх (олноор сонгоод хадгална)
   const [pagePick, setPagePick] = useState(null); // { row } — page хуваарилах
   const [statRange, setStatRange] = useState("90"); // 30 | 90 | 365 | custom
   // 🔀 Статистикийн хүснэгтийн page баганын дараалал (гараар солино, localStorage-д хадгална)
@@ -35221,13 +35221,15 @@ function OperatorShiftScheduleView({ employees, departments = [] }) {
   const shiftWeek = (delta) => { const d = new Date(`${weekStart}T00:00:00`); d.setDate(d.getDate() + delta * 7); setWeekStart(iso(d)); };
 
   // ➕ Ажилтан ээлжид оноох — нэг ажилтан нэг өдөр ӨГЛӨӨ, ОРОЙ 2 ээлжид хоёуланд нь ажиллаж болно (ээлж бүр тусдаа мөр)
-  const assign = async (day, shiftId, empId) => {
+  // 🛡 2026-12-29: нэг нэгээр биш — ОЛНООР сонгоод нэг удаа хадгална (нэг insert, нэг reload)
+  const togglePick = (empId) => setPicker((p) => { if (!p) return p; const sel = p.sel || []; return { ...p, sel: sel.includes(empId) ? sel.filter((x) => x !== empId) : [...sel, empId] }; });
+  const assignMany = async (day, shiftId, empIds) => {
     const sh = OP_SHIFTS.find((s) => s.id === shiftId);
+    const ids = (empIds || []).filter((empId) => !rows.some((r) => r.employee_id === empId && r.day_of_week === day && opShiftsOf(r).includes(shiftId)));
+    if (ids.length === 0) { setPicker(null); return; }
     setBusy(true);
     try {
-      const dup = rows.find((r) => r.employee_id === empId && r.day_of_week === day && opShiftsOf(r).includes(shiftId));
-      if (dup) { setPicker(null); return; }
-      const { error } = await supabase.from("work_schedules").insert({ employee_id: empId, week_start: weekStart, day_of_week: day, shift_start: sh.start, shift_end: sh.end, fb_page_ids: [] });
+      const { error } = await supabase.from("work_schedules").insert(ids.map((empId) => ({ employee_id: empId, week_start: weekStart, day_of_week: day, shift_start: sh.start, shift_end: sh.end, fb_page_ids: [] })));
       if (error) {
         if (/duplicate|unique/i.test(error.message)) throw new Error("Нэг өдөрт 2 ээлж оноохыг DB-ийн unique хязгаар зөвшөөрөхгүй байна. SQL: ALTER TABLE work_schedules DROP CONSTRAINT <нэр>; (Supabase → work_schedules → Constraints-оос нэрийг нь харна)");
         throw error;
@@ -35339,16 +35341,33 @@ function OperatorShiftScheduleView({ employees, departments = [] }) {
                         <div className="flex items-center gap-2 mb-2">
                           <span style={{ color: sh.color, fontFamily: FS, fontWeight: 700 }} className="text-xs">{sh.label}</span>
                           <span style={{ color: T.muted, fontFamily: FM }} className="text-[10px]">{sh.time} · {list.length} ажилтан</span>
-                          <button onClick={() => setPicker(picker && picker.day === day && picker.shift === sh.id ? null : { day, shift: sh.id })} className="press-btn ml-auto px-2 py-1 rounded-lg text-[11px]" style={{ background: sh.color, color: "#fff", fontFamily: FS, fontWeight: 700 }}>+ Ажилтан</button>
+                          <button onClick={() => setPicker(picker && picker.day === day && picker.shift === sh.id ? null : { day, shift: sh.id, sel: [] })} className="press-btn ml-auto px-2 py-1 rounded-lg text-[11px]" style={{ background: sh.color, color: "#fff", fontFamily: FS, fontWeight: 700 }}>+ Ажилтан</button>
                         </div>
-                        {picker && picker.day === day && picker.shift === sh.id && (
-                          <div className="flex flex-wrap gap-1 mb-2 p-2 rounded-lg" style={{ background: T.surface, border: `1px dashed ${sh.color}66` }}>
-                            {operators.filter((e) => !assignedIds.has(e.id)).length === 0 && <span style={{ color: T.muted, fontFamily: FS }} className="text-[11px]">Бүх оператор энэ ээлжид оноогдсон</span>}
-                            {operators.filter((e) => !assignedIds.has(e.id)).map((e) => (
-                              <button key={e.id} disabled={busy} onClick={() => assign(day, sh.id, e.id)} className="press-btn px-2 py-1 rounded-full text-[11px]" style={{ background: T.surfaceAlt, color: T.ink, border: `1px solid ${T.borderStrong}`, fontFamily: FS, fontWeight: 600 }}>+ {e.name}</button>
-                            ))}
-                          </div>
-                        )}
+                        {picker && picker.day === day && picker.shift === sh.id && (() => {
+                          const free = operators.filter((e) => !assignedIds.has(e.id));
+                          const sel = picker.sel || [];
+                          const allOn = free.length > 0 && free.every((e) => sel.includes(e.id));
+                          return (
+                            <div className="mb-2 p-2 rounded-lg space-y-2" style={{ background: T.surface, border: `1px dashed ${sh.color}66` }}>
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span style={{ color: T.muted, fontFamily: FS }} className="text-[11px]">Ажиллах операторуудыг сонгоод хадгална уу</span>
+                                {free.length > 0 && (
+                                  <button type="button" onClick={() => setPicker((p) => ({ ...p, sel: allOn ? [] : free.map((e) => e.id) }))} className="press-btn px-2 py-0.5 rounded-md text-[10px]" style={{ background: T.surfaceAlt, color: T.ink, border: `1px solid ${T.borderStrong}`, fontFamily: FS, fontWeight: 600 }}>{allOn ? "Бүгдийг болих" : "Бүгдийг сонгох"}</button>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap gap-1">
+                                {free.length === 0 && <span style={{ color: T.muted, fontFamily: FS }} className="text-[11px]">Бүх оператор энэ ээлжид оноогдсон</span>}
+                                {free.map((e) => { const on = sel.includes(e.id); return (
+                                  <button key={e.id} type="button" disabled={busy} onClick={() => togglePick(e.id)} className="press-btn px-2 py-1 rounded-full text-[11px]" style={{ background: on ? sh.color : T.surfaceAlt, color: on ? "#fff" : T.ink, border: `1px solid ${on ? "transparent" : T.borderStrong}`, fontFamily: FS, fontWeight: 600 }}>{on ? "✓ " : "+ "}{e.name}</button>
+                                ); })}
+                              </div>
+                              <div className="flex items-center gap-2 justify-end">
+                                <button type="button" onClick={() => setPicker(null)} className="press-btn px-3 py-1 rounded-lg text-[11px]" style={{ background: T.surfaceAlt, color: T.ink, border: `1px solid ${T.borderStrong}`, fontFamily: FS, fontWeight: 600 }}>Болих</button>
+                                <button type="button" disabled={busy || sel.length === 0} onClick={() => assignMany(day, sh.id, sel)} className="press-btn px-3 py-1 rounded-lg text-[11px]" style={{ background: sh.color, color: "#fff", fontFamily: FS, fontWeight: 700, opacity: (busy || sel.length === 0) ? 0.5 : 1 }}>{busy ? "..." : `💾 Хадгалах (${sel.length})`}</button>
+                              </div>
+                            </div>
+                          );
+                        })()}
                         {list.length === 0 ? (
                           <div style={{ color: T.muted, fontFamily: FS }} className="text-[11px] py-1">Ажилтан оноогоогүй</div>
                         ) : (
